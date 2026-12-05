@@ -1256,8 +1256,11 @@ private fun ZoomPresets(ratio: Float, min: Float, max: Float, vertical: Boolean,
     else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
-private fun formatZoom(z: Float): String =
-    if (kotlin.math.abs(z - z.roundToInt()) < 0.05f) "${z.roundToInt()}Ã—" else String.format(Locale.US, "%.1fÃ—", z)
+private fun formatZoom(z: Float): String {
+    val rounded = kotlin.math.round(z * 10f) / 10f
+    return if (kotlin.math.abs(rounded - kotlin.math.round(rounded)) < 0.05f) "${kotlin.math.round(rounded).toInt()}x"
+    else String.format(Locale.US, "%.1fx", rounded)
+}
 
 /** Photo / Night / HDR, only listing the modes this phone's camera actually provides. */
 @Composable
