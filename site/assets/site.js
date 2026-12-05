@@ -8,9 +8,9 @@
 /* Store listings. Flip `live` to true once the app is published there; build.py reads this
    object too, so the static HTML and the script always agree. Keep it valid JSON. */
 var STORES = {
-  "github": {"live": true, "url": "https://geodemia.com//releases/latest", "img": "get-it-on-github.png", "alt": "Get it on GitHub", "note": "Available now: signed APKs"},
-  "fdroid": {"live": false, "url": "https://f-droid.org/packages/com.geodemiagpscam.geotagginglocationonphoto/", "img": "get-it-on-fdroid.png", "alt": "Get it on F-Droid", "note": "Built from source by F-Droid"},
-  "play": {"live": false, "url": "https://play.google.com/store/apps/details?id=com.geodemiagpscam.geotagginglocationonphoto", "img": "get-it-on-google-play.png", "alt": "Get it on Google Play", "note": "Automatic updates through Google Play"}
+  "github": {"live": true, "url": "https://github.com/Pronojit2001/geodemia-gps-cam/releases/latest", "img": "get-it-on-github.png", "alt": "Get it on GitHub", "note": "Available now: signed APKs"},
+  "fdroid": {"live": false, "url": "https://f-droid.org/packages/com.geodemia.gpscam/", "img": "get-it-on-fdroid.png", "alt": "Get it on F-Droid", "note": "Built from source by F-Droid"},
+  "play": {"live": false, "url": "https://play.google.com/store/apps/details?id=com.geodemia.gpscam", "img": "get-it-on-google-play.png", "alt": "Get it on Google Play", "note": "Automatic updates through Google Play"}
 };
 /* END STORES */
 

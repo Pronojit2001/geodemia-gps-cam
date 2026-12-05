@@ -29,7 +29,7 @@ Generated on every build, so they never drift from the repo: privacy (`PRIVACY.m
 python site/build.py
 ```
 
-Writes `site/dist/geodemiagpscam/`, `site/dist/geodemiagpscam-site.zip` and `site/dist/github-pages/`.
+Writes `site/dist/geodemiagpscam/` and `site/dist/geodemiagpscam-site.zip`.
 The build fails (and writes no zip) on a broken relative link or anchor, invalid JSON-LD, a page
 without title/description/canonical, inline styles or scripts (blocked by the CSP), external
 resources, or emoji. Missing screenshots are only a warning.
@@ -46,8 +46,11 @@ http://localhost:8000/geodemiagpscam/.
 4. Check that `.htaccess` is there (File Manager, Settings, show hidden files).
 5. Open https://geodemia.com/ and https://geodemia.com/nothing (should show the 404 page).
 
-FTP instead: connect with the FTP account from hPanel (Files, FTP Accounts) and upload the
-contents of `site/dist/geodemiagpscam/` (including the hidden `.htaccess`) into `public_html/geodemiagpscam/`.
+FTP instead: copy `site/tools/hostinger.properties.example` to `hostinger.properties` in the
+project root (gitignored), fill in the FTP account from hPanel, then run
+`python site/tools/deploy_hostinger.py`. It uploads `site/dist/geodemiagpscam/` (including the
+hidden `.htaccess`) into `public_html/geodemiagpscam/` over FTPS and never deletes anything.
+Use `--dry-run` to see the file list first.
 
 ## Update
 
@@ -64,9 +67,3 @@ browsers pick up changes straight away despite the one-year cache.
   root once all of geodemia.com is HTTPS-only.
 - Optionally register the sitemap in Google Search Console and Bing Webmaster Tools.
 
-## GitHub Pages
-
-`.github/workflows/deploy-pages.yml` runs `build.py --no-zip` and publishes only
-`dist/github-pages/`: an `index.html` and `404.html` that redirect
-`geodemia.github.io/geodemiagpscam/<path>` to `geodemia.com/geodemiagpscam/<path>` (JavaScript, with a
-meta refresh and a canonical link as fallback).

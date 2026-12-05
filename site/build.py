@@ -5,9 +5,8 @@
     python site/build.py --no-zip   build and check only
 
 Output:
-    site/dist/geotagcamera/          the site, ready for public_html/geotagcamera/
-    site/dist/geotagcamera-site.zip  the same, zipped (zip root = folder contents)
-    site/dist/github-pages/          tiny redirect site for geodemia.github.io/geotagcamera/
+    site/dist/geodemiagpscam/          the site, ready for public_html/geodemiagpscam/
+    site/dist/geodemiagpscam-site.zip  the same, zipped (zip root = folder contents)
 
 Privacy, terms, licences and changelog pages are generated from the repository's
 markdown and licence files on every build, so they never drift from the app.
@@ -28,13 +27,12 @@ from urllib.parse import quote, urljoin, urlsplit
 SITE = Path(__file__).resolve().parent
 REPO_ROOT = SITE.parent
 DIST = SITE / "dist"
-OUT = DIST / "geotagcamera"
-PAGES_OUT = DIST / "github-pages"
-ZIP_PATH = DIST / "geotagcamera-site.zip"
+OUT = DIST / "geodemiagpscam"
+ZIP_PATH = DIST / "geodemiagpscam-site.zip"
 
-BASE_URL = "https://geodemia.com/geotagcamera/"
-BASE_PATH = "/geotagcamera/"
-REPO_URL = "https://geodemia.com//geotagcamera"
+BASE_URL = "https://geodemia.com/geodemiagpscam/"
+BASE_PATH = "/geodemiagpscam/"
+REPO_URL = "https://github.com/Pronojit2001/geodemia-gps-cam"
 EMAIL = "support@geodemia.com"
 YEAR = "2026"
 
@@ -42,10 +40,17 @@ YEAR = "2026"
 def app_version():
     """versionName from the app's Gradle file, so the site always shows the shipped version."""
     gradle = REPO_ROOT / "app" / "build.gradle.kts"
-    m = re.search(r'versionName\s*=\s*"([^"]+)"', gradle.read_text(encoding="utf-8"))
-    if not m:
-        sys.exit("build.py: could not read versionName from app/build.gradle.kts")
-    return m.group(1)
+    text = gradle.read_text(encoding="utf-8")
+    # versionName may be a literal or a variable defined in the same file.
+    m = re.search(r'versionName\s*=\s*"([^"]+)"', text)
+    if m:
+        return m.group(1)
+    m = re.search(r'versionName\s*=\s*([A-Za-z_]\w*)', text)
+    if m:
+        v = re.search(rf'\b{re.escape(m.group(1))}\s*=\s*"([^"]+)"', text)
+        if v:
+            return v.group(1)
+    sys.exit("build.py: could not read versionName from app/build.gradle.kts")
 
 
 VERSION = app_version()
@@ -61,7 +66,7 @@ FAQ = [
     ("Is Geodemia GPS Cam really free, with no ads or subscriptions?",
      "Yes. It's open source under the GPL, version 3 or later, and every feature works without paying. There are no ads "
      "and nothing is locked. The GitHub and F-Droid versions contain no analytics or trackers at all; the Google Play "
-     "version can send anonymous usage statistics only if you agree. If you'd like to support it, you can buy me a coffee."),
+     "version can send anonymous usage statistics only if you agree. If you'd like to support it, you can buy me a tea."),
     ("Does it work without an internet connection?",
      "Yes. Taking, stamping, signing and verifying photos need no connection. Addresses come from your phone's "
      "built-in geocoder, which usually needs the network, so I cache them on the phone: out of signal, the stamp uses "
@@ -112,7 +117,7 @@ FAQ = [
     ("How do I add GPS location and time to photos on Android?",
      "Install Geodemia GPS Cam, allow camera and location, wait for Location locked, and take the photo. The place, address, "
      "coordinates, date and time (and a small map) are burned into the image, and the same location and time are written "
-     "to the photo's EXIF data. Photos are saved to your gallery in Pictures/GeoTagCamera."),
+     "to the photo's EXIF data. Photos are saved to your gallery in Pictures/GeodemiaGPSCamera."),
     ("Is Geodemia GPS Cam an alternative to GPS Map Camera or Timestamp Camera?",
      "Yes, for the same job: a camera that puts location, address, map and time on the photo. The differences are that "
      "Geodemia GPS Cam is free and open source with no ads, subscriptions or trackers, works without Google Play services, "
@@ -158,14 +163,14 @@ SCREENS = [
      "Place, address, Plus Code, coordinates, time and a small map go onto the photo and into its EXIF. It's signed on the phone and saved with a name like IMG_20261109_104200_Kalna.jpg."),
     ("3.png", "Gallery", "The gallery with a verified badge on each signed photo",
      "Photos grouped by day and project, each with a badge that says whether it still verifies. Export the locations to CSV, KML or GeoJSON, or build a PDF site report."),
-    ("4.png", "Verify", "Photo details: unaltered since signing, with the signing key fingerprint",
-     "Open any photo, even one someone sent you, and see whether its pixels, location and time still match the signature, and which key signed it."),
-    ("5.png", "Settings", "Settings with Field or Professional setup and a live stamp preview",
-     "Switch every stamp field on or off and watch the preview change. Add your organisation's name and logo, a fixed line of text, or a hand-drawn signature."),
-    ("6.png", "Setup", "First launch: choose Field for quick capture or Professional for every detail",
-     "Pick Field for quick capture with the essentials, or Professional for projects, exports and every stamp detail. You can change it later."),
+    ("4.png", "Welcome", "First launch: trusted field photos with location proof",
+     "The welcome screen explains what the app does: the place, address, map and time stamped onto every photo, then signed on the phone so anyone can check it later."),
+    ("5.png", "Setup", "Choose Field for quick capture or Professional for every detail",
+     "Field keeps capture quick with the essentials; Professional adds altitude, accuracy, bearing and a field-worker signature before each photo is saved. You can change it later in Settings."),
+    ("6.png", "Privacy", "Permissions explained before the first shot",
+     "Camera is used only to take the photo you choose to capture. Location is used while the camera is open to stamp where a photo was taken, never in the background. Network is optional and used for map tiles, weather and address lookup."),
 ]
-SCREEN_DEFAULT_SIZE = (1080, 2340)
+SCREEN_DEFAULT_SIZE = (720, 1602)
 
 NAV = [
     ("Try it", "{{home}}#try", None),
@@ -459,7 +464,7 @@ def header_html(page):
       {nav}
     </nav>
     <div class="navbar-actions">
-      <a class="coffee-pill" href="{{{{home}}}}#coffee"><img src="{{{{root}}}}assets/bmc/bmc-logo.svg" alt="" width="18" height="18"><span>Buy me a coffee</span></a>
+      <a class="coffee-pill" href="{{{{home}}}}#tea"><span>Buy me a tea</span></a>
       <button class="icon-btn js-only" id="themeToggle" type="button" aria-label="Switch theme">{SUN}{MOON}</button>
       <button class="icon-btn menu-btn js-only" id="menuToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobilePanel"><span></span></button>
     </div>
@@ -477,7 +482,7 @@ def footer_html():
       <div class="foot-brand">
         <a class="brand" href="{{{{home}}}}">{MARK_SVG}<span>Geodemia GPS Cam</span></a>
         <p>A free, open-source Android camera for photos that need to show where and when they were taken. Built in India.</p>
-        <a class="bmc-btn mt3" href="https://www.geodemia-support.com/konko" rel="noopener"><img class="w160" src="{{{{root}}}}assets/bmc/bmc-button.svg" alt="Buy Me a Coffee" width="217" height="61" loading="lazy"></a>
+        <p>Free and ad-free. <a href="{{{{home}}}}#tea">Buy me a tea</a> if you find it useful.</p>
       </div>
       <nav aria-labelledby="foot-app">
         <h2 id="foot-app">App</h2>
@@ -555,7 +560,7 @@ def structured_data(page, screens):
             "tool": [{"@type": "HowToTool", "name": "Android phone with Android 8.0 or newer"}],
             "step": [
                 {"@type": "HowToStep", "position": 1, "name": "Pick the APK",
-                 "text": "Open the latest release on GitHub and download geotagcamera-v" + VERSION +
+                 "text": "Open the latest release on GitHub and download geodemiagpscam-v" + VERSION +
                          "-arm64-v8a.apk (most phones), armeabi-v7a (older 32-bit phones) or universal (any phone).",
                  "url": f"{REPO_URL}/releases/latest"},
                 {"@type": "HowToStep", "position": 2, "name": "Check the download (optional)",
@@ -784,10 +789,9 @@ WEBSITE_NOTICES = """<h2 id="this-website">This website<a class="anchor" href="#
 <p>The store badges belong to their owners and are used only to link to those listings: the F-Droid badge is
 F-Droid artwork, the "Get it on GitHub" badge comes from Kunzisoft's Github-badge project, and the Google Play badge is
 Google's. GitHub is a trademark of GitHub, Inc. Google Play and the Google Play logo are trademarks of Google LLC.</p>
-<p>The Buy Me a Coffee logo and button come from the Buy Me a Coffee brand kit, and the animated cup and sticker are
-Buy Me a Coffee's own GIFs from their GIPHY channel; all are served from this site and belong to Buy Me a Coffee.</p>
 <p>The download count is fetched by this site's server from GitHub and cached there, so your browser never
-contacts GitHub.</p>"""
+contacts GitHub. The UPI QR code is generated from Geodemia's own UPI ID and contains only the payment
+details you would otherwise type by hand.</p>"""
 
 
 def generated_body(page):
@@ -827,38 +831,8 @@ def render(template, root, extra):
 
 
 # --------------------------------------------------------------------------------------
-# GitHub Pages redirect site
+# Build
 # --------------------------------------------------------------------------------------
-
-REDIRECT = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Geodemia GPS Cam has moved to geodemia.com/geotagcamera</title>
-<script>
-(function () {
-  var p = location.pathname.replace(/^\\/geotagcamera(\\/|$)/, '').replace(/(^|\\/)index\\.html$/, '$1');
-  location.replace('https://geodemia.com/geotagcamera/' + p + location.search + location.hash);
-})();
-</script>
-<meta http-equiv="refresh" content="0; url=https://geodemia.com/geotagcamera/">
-<link rel="canonical" href="https://geodemia.com/geotagcamera/">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-</head>
-<body>
-<p>The Geodemia GPS Cam website has moved to <a href="https://geodemia.com/geotagcamera/">geodemia.com/geotagcamera</a>.</p>
-</body>
-</html>
-"""
-
-
-def build_pages_redirect():
-    if PAGES_OUT.exists():
-        shutil.rmtree(PAGES_OUT)
-    PAGES_OUT.mkdir(parents=True)
-    for name in ("index.html", "404.html"):
-        (PAGES_OUT / name).write_text(REDIRECT, encoding="utf-8")
-    (PAGES_OUT / ".nojekyll").write_text("", encoding="utf-8")
 
 
 # --------------------------------------------------------------------------------------
@@ -1072,7 +1046,6 @@ def build(do_zip=True):
         write(out_rel, full)
 
     write("sitemap.xml", sitemap())
-    build_pages_redirect()
 
     errors, warnings = check_site()
     for w in warnings:
@@ -1088,7 +1061,6 @@ def build(do_zip=True):
     print(f"Screenshots present: {len(screens_present)}/{len(SCREENS)}")
     if do_zip:
         print(f"Zip: {ZIP_PATH.relative_to(REPO_ROOT)} ({ZIP_PATH.stat().st_size // 1024} KB)")
-    print(f"GitHub Pages redirect: {PAGES_OUT.relative_to(REPO_ROOT)}")
 
 
 if __name__ == "__main__":

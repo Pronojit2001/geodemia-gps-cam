@@ -1,0 +1,9 @@
+# Copy this file to hostinger.properties in the project root (it is gitignored)
+# and fill in the FTP account from Hostinger hPanel, Files, FTP Accounts.
+host = ftp.geodemia.com
+user = your-ftp-username
+password = your-ftp-password
+port = 21
+remote_dir = public_html/geodemiagpscam
+protocol = ftps
+tls_verify = true

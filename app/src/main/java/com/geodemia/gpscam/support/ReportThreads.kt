@@ -22,7 +22,7 @@ import java.net.URL
  */
 object ReportThreads {
 
-    const val ENDPOINT = "https://geodemia.com/api/thread.php"
+    const val ENDPOINT = "https://geodemia.com/geodemiagpscam/api/thread.php"
 
     /** Stop checking a thread this long after its last message; the server drops it at 90 days. */
     private const val CHECK_FOR_MS = 60L * 24 * 3600 * 1000

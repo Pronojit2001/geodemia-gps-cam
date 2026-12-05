@@ -18,7 +18,7 @@ import java.net.URL
  */
 object ReportSender {
 
-    const val ENDPOINT = "https://geodemia.com/api/report.php"
+    const val ENDPOINT = "https://geodemia.com/geodemiagpscam/api/report.php"
 
     /** Must match POW_BITS in site/api/report.php. */
     internal const val POW_BITS = 20
