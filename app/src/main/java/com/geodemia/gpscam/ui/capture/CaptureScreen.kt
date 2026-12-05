@@ -122,6 +122,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1118,14 +1120,15 @@ private fun ControlButtons(
 private fun GlassIconButton(icon: ImageVector, description: String, onClick: () -> Unit, contentModifier: Modifier = Modifier) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(46.dp)
+            .shadow(8.dp, CircleShape, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
             .clip(CircleShape)
-            .background(Glass)
-            .border(BorderStroke(1.dp, GlassBorder), CircleShape)
+            .background(Brush.verticalGradient(listOf(Color(0xF2FFFFFF), Color(0xDDEAF1EA))))
+            .border(BorderStroke(1.dp, Color(0xAAFFFFFF)), CircleShape)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = description, tint = Ink, modifier = contentModifier.size(22.dp))
+        Icon(icon, contentDescription = description, tint = Color(0xFF172B52), modifier = contentModifier.size(22.dp))
     }
 }
 
@@ -1148,31 +1151,33 @@ private fun GlassTextButton(text: String, description: String, onClick: () -> Un
 @Composable
 private fun LocationChip(state: LocationChipState, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val (dot, label) = when (state) {
-        is LocationChipState.Locating -> AccentPending to "Locating…"
+        is LocationChipState.Locating -> AccentPending to "Locating..."
         is LocationChipState.Locked -> AccentVerified to
-            ("Location locked" + (state.accuracyMeters?.let { " · ±${it.toInt()} m" } ?: ""))
+            ("GPS locked" + (state.accuracyMeters?.let { " â€¢ Â±${it.toInt()} m" } ?: ""))
         is LocationChipState.Unavailable -> AccentTamper to "No GPS fix"
-        is LocationChipState.PermissionDenied -> AccentTamper to "Location off · Tap to allow"
+        is LocationChipState.PermissionDenied -> AccentTamper to "Location off â€¢ Tap to allow"
     }
     val clickable = state is LocationChipState.PermissionDenied
     Row(
         modifier = modifier
-            .height(32.dp)
+            .height(38.dp)
+            .shadow(10.dp, CircleShape, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
             .clip(CircleShape)
-            .background(Glass)
-            .border(BorderStroke(1.dp, GlassBorder), CircleShape)
+            .background(Brush.horizontalGradient(listOf(Color(0xF6FFFFFF), Color(0xEAF1EC))))
+            .border(BorderStroke(1.dp, Color(0xCCFFFFFF)), CircleShape)
             .then(if (clickable) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
         Icon(
             if (state is LocationChipState.PermissionDenied) Icons.Filled.LocationOff else Icons.Filled.MyLocation,
             contentDescription = null,
-            tint = dot,
+            tint = Color(0xFF172B52),
             modifier = Modifier.size(14.dp)
         )
-        Text(label, color = Ink, fontSize = 12.sp)
+        Text(label, color = Color(0xFF172B52), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1199,8 +1204,8 @@ private fun FocusReticle(at: Offset) {
 }
 
 /**
- * Zoom presets built from what this lens really offers: 0.5× (or whatever the
- * ultra-wide minimum is) only when the phone has one, then 1×, 2×, 5×, 10×
+ * Zoom presets built from what this lens really offers: 0.5Ã— (or whatever the
+ * ultra-wide minimum is) only when the phone has one, then 1Ã—, 2Ã—, 5Ã—, 10Ã—
  * up to the lens maximum. The active chip shows the live ratio while pinching.
  */
 @Composable
@@ -1220,25 +1225,25 @@ private fun ZoomPresets(ratio: Float, min: Float, max: Float, vertical: Boolean,
             val label = if (selected) formatZoom(ratio) else formatZoom(preset)
             Box(
                 modifier = Modifier
-                    .height(32.dp)
-                    .widthIn(min = 44.dp)
+                    .height(34.dp)
+                    .widthIn(min = 46.dp)
                     .clip(CircleShape)
-                    .background(if (selected) Ink.copy(alpha = 0.92f) else Glass)
-                    .border(BorderStroke(1.dp, GlassBorder), CircleShape)
+                    .background(if (selected) Brush.horizontalGradient(listOf(Color(0xFFF7FAF8), Color(0xFFE3EEE0))) else Brush.horizontalGradient(listOf(Color(0xCCFFFFFF), Color(0xD8EDF2EA))))
+                    .border(BorderStroke(1.dp, if (selected) Color(0x997DAA64) else Color(0xAAFFFFFF)), CircleShape)
                     .clickable(role = Role.Button, onClickLabel = "Zoom ${formatZoom(preset)}") { onZoom(preset) }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = if (selected) ChromeBase else Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(label, color = Color(0xFF172B52), fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
             }
         }
     }
     if (vertical) Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
-    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+    else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 private fun formatZoom(z: Float): String =
-    if (kotlin.math.abs(z - z.roundToInt()) < 0.05f) "${z.roundToInt()}×" else String.format(Locale.US, "%.1f×", z)
+    if (kotlin.math.abs(z - z.roundToInt()) < 0.05f) "${z.roundToInt()}Ã—" else String.format(Locale.US, "%.1fÃ—", z)
 
 /** Photo / Night / HDR, only listing the modes this phone's camera actually provides. */
 @Composable
@@ -1307,28 +1312,40 @@ private fun ThumbnailControl(lastCaptureUri: String?, onClick: () -> Unit, rotat
 
 @Composable
 private fun ShutterControl(enabled: Boolean, scale: () -> Float, onShutter: () -> Unit) {
-    Box(
-        modifier = Modifier
-            // Fixed touch target: a tight parent must never shrink the shutter.
-            .requiredSize(76.dp)
-            .graphicsLayer {
-                val s = scale()
-                scaleX = s; scaleY = s
-            }
-            .clip(CircleShape)
-            .border(BorderStroke(3.5.dp, Color.White), CircleShape)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = "Take photo",
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onShutter
+    val alpha = if (enabled) 1f else 0.38f
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(BorderStroke(1.dp, GlassBorder), CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .size(84.dp)
+                .shadow(16.dp, CircleShape, ambientColor = Color(0x55000000), spotColor = Color(0x66000000))
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(Color(0xFFF8FBF9), Color(0xFFDCE8D8))))
+                .border(BorderStroke(3.dp, Ink.copy(alpha = 0.92f * alpha)), CircleShape)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = "Take photo",
+                    onClick = onShutter
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .graphicsLayer { val s = scale(); scaleX = s; scaleY = s }
+                    .clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Color(0xFFFFFFFF).copy(alpha = alpha), Color(0xFFD7E6CF).copy(alpha = alpha))))
+                    .border(1.dp, Color(0x667DAA64), CircleShape)
             )
-            .padding(7.dp)
-            .clip(CircleShape)
-            .background(if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
-    )
+        }
+    }
 }
 
 @Composable
@@ -1577,7 +1594,7 @@ private class BoundUseCases {
 }
 
 /**
- * The display's rotation as observable state. A 180° flip between the two
+ * The display's rotation as observable state. A 180Â° flip between the two
  * landscape orientations is not a configuration change, so nothing else would
  * notice it and the photo would be saved upside down.
  */
@@ -1679,3 +1696,4 @@ private fun shareImage(context: Context, uriString: String) {
     }
     context.startActivity(Intent.createChooser(intent, "Share photo"))
 }
+
