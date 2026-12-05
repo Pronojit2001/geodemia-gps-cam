@@ -8,14 +8,12 @@ It stamps GPS coordinates, address, date, time, map location, and other capture 
 <li>Map snapshot on photo stamp</li>
 <li>Camera capture with useful field controls</li>
 <li>Photo gallery with capture details</li>
+<li>Stamped video recording with the same location, map and time overlay</li>
 <li>Project organization and export options (CSV, KML, GeoJSON, PDF report)</li>
 <li>Offline-friendly capture and location stamping</li>
 <li>Photo integrity proof/signature for verification</li>
 <li>Developed by Geodemia branding and logo</li>
 </ul>
-
-<b>Support development</b>
-If you find Geodemia GPS Cam useful, you can support development by buying a tea. Open the app's About screen to scan the UPI QR code and contribute.
 
 <b>Developer</b>
 Developed by Geodemia.
