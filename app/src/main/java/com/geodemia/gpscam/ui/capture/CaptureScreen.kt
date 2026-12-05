@@ -971,11 +971,6 @@ private fun Viewfinder(
             liveSpec?.anchor == StampAnchor.TOP_LEFT -> Alignment.TopEnd
             else -> Alignment.TopStart
         }
-        LocationChip(
-            state = locationChip,
-            onClick = onLocationChipClick,
-            modifier = Modifier.align(chipAlignment).padding(12.dp)
-        )
 
         // Shutter feedback: read inside graphicsLayer, so the animation never recomposes the screen.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha() }.background(Color.White.copy(alpha = 0.6f)))
@@ -1210,14 +1205,25 @@ private fun FocusReticle(at: Offset) {
  */
 @Composable
 private fun ZoomPresets(ratio: Float, min: Float, max: Float, vertical: Boolean, onZoom: (Float) -> Unit) {
-    if (max <= min) {
+    if (max <= min + 0.01f) {
         Spacer(Modifier.size(32.dp))
         return
     }
+    // Build zoom presets from actual camera capability (ultra-wide/tele depends on module).
     val presets = buildList {
-        if (min < 0.95f) add(min)
-        listOf(1f, 2f, 5f, 10f).filter { it in min..max }.forEach { add(it) }
-    }.distinct().let { if (vertical) it.take(3) else it } // the side rail has room for three
+        if (min < 0.95f) add(min) // ultra-wide (e.g. 0.6x/0.5x) when available
+        add(1f)
+        if (max >= 2f) add(2f)
+        if (max >= 3f) add(3f)
+        if (max >= 5f) add(5f)
+        if (max >= 8f && max < 10f) add(max) // show device max when it's an odd tele limit
+        if (max >= 10f) add(10f)
+    }.filter { it >= min - 0.01f && it <= max + 0.01f }
+        .map { (it * 10).toInt() / 10f }
+        .distinct()
+        .sorted()
+        .let { list -> if (vertical) list.take(4) else list.take(6) }
+
     val active = presets.minByOrNull { kotlin.math.abs(it - ratio) }
     val content: @Composable () -> Unit = {
         presets.forEach { preset ->
@@ -1228,13 +1234,21 @@ private fun ZoomPresets(ratio: Float, min: Float, max: Float, vertical: Boolean,
                     .height(34.dp)
                     .widthIn(min = 46.dp)
                     .clip(CircleShape)
-                    .background(if (selected) Brush.horizontalGradient(listOf(Color(0xFFF7FAF8), Color(0xFFE3EEE0))) else Brush.horizontalGradient(listOf(Color(0xCCFFFFFF), Color(0xD8EDF2EA))))
-                    .border(BorderStroke(1.dp, if (selected) Color(0x997DAA64) else Color(0xAAFFFFFF)), CircleShape)
+                    .background(
+                        if (selected) Brush.horizontalGradient(listOf(Color(0xFFF8FBF9), Color(0xFFDDEAD8)))
+                        else Brush.horizontalGradient(listOf(Color(0xD9FFFFFF), Color(0xCFE7EFE6)))
+                    )
+                    .border(BorderStroke(1.dp, if (selected) Color(0x997DAA64) else Color(0xB3FFFFFF)), CircleShape)
                     .clickable(role = Role.Button, onClickLabel = "Zoom ${formatZoom(preset)}") { onZoom(preset) }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = Color(0xFF172B52), fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                Text(
+                    label,
+                    color = Color(0xFF172B52),
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                )
             }
         }
     }
