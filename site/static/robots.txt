@@ -1,0 +1,7 @@
+# Geodemia GPS Cam website, served from https://geodemia.com/
+# Crawlers only read robots.txt at the root of a host, so this copy is for reference.
+# The root file https://geodemia.com/robots.txt should carry the Sitemap line below.
+User-agent: *
+Allow: /geodemiagpscam/
+
+Sitemap: https://geodemia.com/sitemap.xml

@@ -1,0 +1,4 @@
+Geodemia GPS Cam update.
+- Geodemia branding and logo
+- GPS camera and location stamp features
+- Performance and stability improvements

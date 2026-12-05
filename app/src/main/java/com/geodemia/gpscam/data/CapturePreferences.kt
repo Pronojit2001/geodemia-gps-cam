@@ -1,0 +1,63 @@
+package com.geodemia.gpscam.data
+
+import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.captureDataStore by preferencesDataStore(
+    name = "capture_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
+
+/**
+ * What the next shot is taken under: the active project, and a note that is
+ * burned into every stamp until changed ("Pole 12", "North wall, crack 3").
+ * Both are sticky across app restarts because field work spans days.
+ */
+class CapturePreferences(private val context: Context) {
+
+    private object Keys {
+        val ACTIVE_PROJECT = longPreferencesKey("active_project_id")
+        val NOTE = stringPreferencesKey("capture_note")
+        val FLASH = intPreferencesKey("flash_mode")
+        val COPY_FOLDER = stringPreferencesKey("copy_folder_uri")
+    }
+
+    /** Tree Uri of a folder (an SD card, say) that every saved photo is also copied to, or null. */
+    val copyFolder: Flow<String?> = context.captureDataStore.data.map { it[Keys.COPY_FOLDER]?.takeIf { s -> s.isNotBlank() } }
+
+    suspend fun setCopyFolder(uri: String?) {
+        context.captureDataStore.edit { if (uri == null) it.remove(Keys.COPY_FOLDER) else it[Keys.COPY_FOLDER] = uri }
+    }
+
+    val activeProjectId: Flow<Long?> = context.captureDataStore.data.map { it[Keys.ACTIVE_PROJECT]?.takeIf { id -> id > 0 } }
+
+    val note: Flow<String> = context.captureDataStore.data.map { it[Keys.NOTE] ?: "" }
+
+    /** CameraX ImageCapture.FLASH_MODE_* value; Auto (0) until the user picks one. */
+    val flashMode: Flow<Int> = context.captureDataStore.data.map { it[Keys.FLASH] ?: 0 }
+
+    suspend fun setFlashMode(mode: Int) {
+        context.captureDataStore.edit { it[Keys.FLASH] = mode }
+    }
+
+    suspend fun setActiveProject(id: Long?) {
+        context.captureDataStore.edit { if (id == null) it.remove(Keys.ACTIVE_PROJECT) else it[Keys.ACTIVE_PROJECT] = id }
+    }
+
+    suspend fun setNote(note: String) {
+        context.captureDataStore.edit { it[Keys.NOTE] = note.take(MAX_NOTE_CHARS) }
+    }
+
+    companion object {
+        /** One stamp line's worth; longer notes would only be ellipsized. */
+        const val MAX_NOTE_CHARS = 120
+    }
+}

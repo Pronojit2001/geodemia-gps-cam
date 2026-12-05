@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- XML-side tokens only (window background, launcher icon). -->
+    <color name="chrome_base">#0F1A2E</color>
+    <color name="chrome_ink">#F5F7F8</color>
+    <color name="adaptive_icon_bg">#192D5A</color>
+    <color name="accent_verified">#7DAA64</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

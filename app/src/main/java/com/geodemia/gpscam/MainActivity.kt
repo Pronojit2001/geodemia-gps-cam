@@ -1,0 +1,105 @@
+package com.geodemia.gpscam
+
+import android.content.ContentResolver
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.geodemia.gpscam.ui.nav.GeodemiaGPSCameraApp
+import com.geodemia.gpscam.ui.theme.GeodemiaGPSCameraTheme
+
+class MainActivity : ComponentActivity() {
+
+    // Held above the nav graph so a "verify this photo" share can be consumed exactly once.
+    private var shareUri by mutableStateOf<String?>(null)
+    private var openThread by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Every screen draws behind the system bars and pads itself by their
+        // insets (required from targetSdk 35 anyway). Transparent bars; each
+        // theme picks light or dark bar icons for its own background.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
+        super.onCreate(savedInstanceState)
+        // Only on a fresh launch: after rotation the activity is recreated with
+        // the same intent, and re-reading it would push Verify a second time.
+        if (savedInstanceState == null) {
+            shareUri = extractSharedImageUri(intent)
+            openThread = extractThread(intent)
+        }
+        setContent {
+            GeodemiaGPSCameraTheme {
+                GeodemiaGPSCameraApp(
+                    shareUri = shareUri,
+                    onShareConsumed = { shareUri = null },
+                    openThread = openThread,
+                    onThreadConsumed = { openThread = null }
+                )
+            }
+        }
+    }
+
+    /** Volume and camera keys act as the shutter while the camera screen is in front (ui/capture/HardwareShutter.kt). */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (isShutterKey(keyCode)) {
+            val handler = com.geodemia.gpscam.ui.capture.HardwareShutter.handler
+            if (handler != null) {
+                // Holding the key must not fire a burst; repeats of a key we used are swallowed.
+                if (event.repeatCount > 0 && shutterKeyDown == keyCode) return true
+                if (event.repeatCount == 0 && handler()) { shutterKeyDown = keyCode; return true }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (shutterKeyDown == keyCode) {
+            shutterKeyDown = null
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private var shutterKeyDown: Int? = null
+
+    private fun isShutterKey(keyCode: Int) = keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
+        keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_CAMERA
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        shareUri = extractSharedImageUri(intent)
+        extractThread(intent)?.let { openThread = it }
+    }
+
+    /** Report id from our own notification; checked so another app can't inject a route. */
+    private fun extractThread(intent: Intent?): String? =
+        intent?.getStringExtra(com.geodemia.gpscam.support.ReplyCheckWorker.EXTRA_THREAD)
+            ?.takeIf { it.matches(Regex("""\d{8}-\d{6}-[0-9a-f]{6}""")) }
+
+    private fun extractSharedImageUri(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        if (intent.type?.startsWith("image/") != true) return null
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        // Only content:// from another app. A file:// path or a Uri pointing at
+        // this app's own provider would be read with this app's privileges.
+        if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        if (uri.authority?.startsWith(packageName) == true) return null
+        return uri.toString()
+    }
+}
