@@ -15,12 +15,12 @@ ICON_SRC = ROOT / "fastlane/metadata/android/en-US/images/icon.png"
 FONT_DIR = ROOT / "app/src/main/res/font"
 ICONS = SITE / "assets/icons"
 
-CHROME = (12, 14, 16)
-INK_LIGHT = (245, 247, 248)
-MUTED = (154, 160, 166)
-VERIFIED = (86, 203, 152)
-GLASS = (27, 30, 34)
-OUTLINE = (51, 56, 61)
+CHROME = (70, 50, 218)      # geodemia.com primary
+INK_LIGHT = (255, 254, 254)
+MUTED = (226, 222, 255)
+VERIFIED = (6, 217, 250)    # geodemia.com accent
+GLASS = (88, 73, 230)
+OUTLINE = (150, 138, 255)
 
 
 def favicons():
@@ -57,13 +57,13 @@ def og_image():
     d = ImageDraw.Draw(img)
     S = lambda v: int(v * scale)
 
-    # soft green glow, top right
+    # soft cyan glow, top right
     glow = Image.new("L", (S(900), S(900)), 0)
     gd = ImageDraw.Draw(glow)
     for i in range(60):
         r = S(450) - i * S(7)
         gd.ellipse([S(450) - r, S(450) - r, S(450) + r, S(450) + r], fill=int(i * 0.55))
-    tint = Image.new("RGB", glow.size, (24, 74, 54))
+    tint = Image.new("RGB", glow.size, (6, 217, 250))
     img.paste(tint, (S(700), S(-380)), glow)
 
     brand_mark(d, S(72), S(64), S(84))
@@ -86,7 +86,7 @@ def og_image():
         d.text((x + S(18), S(480)), label, font=pf, fill=INK_LIGHT)
         x += tw + S(50)
 
-    d.text((S(72), S(560)), "geodemia.com/geotagcamera", font=font("roboto_mono_regular", S(20)), fill=VERIFIED)
+    d.text((S(72), S(560)), "geodemia.com/geodemiagpscam", font=font("roboto_mono_regular", S(20)), fill=VERIFIED)
 
     # mock stamp card on the right
     cx0, cy0, cx1, cy1 = S(800), S(170), S(1140), S(420)
@@ -98,9 +98,9 @@ def og_image():
     d.text((cx0 + S(22), cy0 + S(94)), "14 Oct 2026 10:42 GMT+05:30", font=mono, fill=INK_LIGHT)
     d.text((cx0 + S(22), cy0 + S(126)), "acc 4 m   alt 9 m   brg 312", font=mono, fill=MUTED)
     # signed chip
-    d.rounded_rectangle([cx0 + S(22), cy0 + S(172), cx0 + S(230), cy0 + S(214)], radius=S(21), fill=(15, 74, 52))
+    d.rounded_rectangle([cx0 + S(22), cy0 + S(172), cx0 + S(230), cy0 + S(214)], radius=S(21), fill=(35, 25, 90))
     d.ellipse([cx0 + S(38), cy0 + S(186), cx0 + S(52), cy0 + S(200)], fill=VERIFIED)
-    d.text((cx0 + S(64), cy0 + S(182)), "SIGNED SHA-256", font=monob, fill=(190, 242, 217))
+    d.text((cx0 + S(64), cy0 + S(182)), "SIGNED SHA-256", font=monob, fill=(200, 246, 255))
 
     img = img.resize((W, H), Image.LANCZOS)
     img.save(SITE / "assets/og-image.png", optimize=True)

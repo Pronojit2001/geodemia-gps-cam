@@ -1,9 +1,12 @@
 # Copy this file to hostinger.properties in the project root (it is gitignored)
 # and fill in the FTP account from Hostinger hPanel, Files, FTP Accounts.
+# remote_dir is relative to the FTP login home. A Hostinger account home may be "/",
+# and the live site then sits in domains/<domain>/public_html. Check the path with
+# --probe before uploading; do not guess.
 host = ftp.geodemia.com
 user = your-ftp-username
 password = your-ftp-password
 port = 21
-remote_dir = public_html/geodemiagpscam
+remote_dir = domains/geodemia.com/public_html/geodemiagpscam
 protocol = ftps
 tls_verify = true

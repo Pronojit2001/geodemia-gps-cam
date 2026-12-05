@@ -1,9 +1,9 @@
-# Geodemia GPS Cam website: https://geodemia.com/geotagcamera/
-# Upload this folder's contents into public_html/geotagcamera/.
+# Geodemia GPS Cam website: https://geodemia.com/geodemiagpscam/
+# Upload this folder's contents into the geodemiagpscam/ folder of the site docroot.
 
 Options -Indexes
 DirectoryIndex index.html
-ErrorDocument 404 /geotagcamera/404.html
+ErrorDocument 404 /geodemiagpscam/404.html
 
 # Force HTTPS (also works behind Hostinger's proxy, which sets X-Forwarded-Proto)
 <IfModule mod_rewrite.c>

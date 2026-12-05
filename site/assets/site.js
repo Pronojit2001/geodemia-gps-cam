@@ -21,7 +21,7 @@ var STORES = {
   try {
     var stored = localStorage.getItem('theme');
     if (stored === 'dark' || stored === 'light') root.setAttribute('data-theme', stored);
-  } catch (e) { /* storage blocked: follow the system setting */ }
+  } catch (e) { /* storage blocked: keep the light default */ }
 })();
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -35,8 +35,7 @@ document.addEventListener('DOMContentLoaded', function () {
   /* ---------- theme ---------- */
   var toggle = $('#themeToggle');
   function currentTheme() {
-    return root.getAttribute('data-theme') ||
-      (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    return root.getAttribute('data-theme') || 'light';
   }
   function labelToggle() {
     if (!toggle) return;

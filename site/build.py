@@ -172,13 +172,37 @@ SCREENS = [
 ]
 SCREEN_DEFAULT_SIZE = (720, 1602)
 
+GEODEMIA_URL = "https://geodemia.com/"
+CONTACT_URL = "https://geodemia.com/contact/"
+ABOUT_URL = "https://geodemia.com/about/"
+SERVICES_URL = "https://geodemia.com/services/"
+TOOLS_URL = "https://tools.geodemia.com/"
+AI_URL = "https://ai.geodemia.com/"
+NEWS_URL = "https://geodemia.com/news/"
+BLOG_URL = "https://blog.geodemia.com/"
+LINKEDIN_URL = "https://www.linkedin.com/company/geodemia/"
+FACEBOOK_URL = "https://www.facebook.com/"
+
+# Global navigation, mirroring the geodemia.com header. The old "Testimonials"
+# item is now the app itself: it links here and stays highlighted on every page.
 NAV = [
-    ("Try it", "{{home}}#try", None),
-    ("How proof works", "{{home}}#verify", None),
+    ("About", ABOUT_URL, None),
+    ("Services", SERVICES_URL, None),
+    ("Geodemia GPS Cam", "{{home}}", "app"),
+    ("Geodemia Tools", TOOLS_URL, None),
+    ("Geodemia AI", AI_URL, None),
+    ("News", NEWS_URL, None),
+    ("Blog", BLOG_URL, None),
+    ("Contact", CONTACT_URL, None),
+]
+
+# App-level navigation, shown in the slim strip under the global header.
+APP_NAV = [
+    ("Overview", "{{home}}", ""),
     ("Download", "{{root}}download/", "download/"),
     ("Changelog", "{{root}}changelog/", "changelog/"),
     ("Support", "{{root}}support/", "support/"),
-    ("GitHub", REPO_URL, None),
+    ("Privacy", "{{root}}privacy/", "privacy/"),
 ]
 
 PAGES = [
@@ -433,6 +457,14 @@ SUN = ('<svg class="icon theme-light-icon" viewBox="0 0 24 24" aria-hidden="true
 MOON = ('<svg class="icon theme-dark-icon" viewBox="0 0 24 24" aria-hidden="true">'
         '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>')
 
+FACEBOOK = ('<svg viewBox="0 0 320 512" aria-hidden="true" focusable="false"><path d="M279.14 288l14.22-92.66h-88.91v-60.13'
+            'c0-25.35 12.42-50.06 52.24-50.06h40.42V6.26S260.43 0 225.36 0c-73.22 0-121.08 44.38-121.08 124.72v70.62H22.89'
+            'V288h81.39v224h100.17V288z"/></svg>')
+LINKEDIN = ('<svg viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path d="M100.28 448H7.4V148.9h92.88zM53.79 108.1'
+            'C24.09 108.1 0 83.5 0 53.8a53.79 53.79 0 0 1 107.58 0c0 29.7-24.1 54.3-53.79 54.3zM447.9 448h-92.68V302.4'
+            'c0-34.7-.7-79.2-48.29-79.2-48.29 0-55.69 37.7-55.69 76.7V448h-92.78V148.9h89.08v40.8h1.3c12.4-23.5 42.69-48.3'
+            ' 87.88-48.3 94 0 111.28 61.9 111.28 142.3V448z"/></svg>')
+
 
 def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
@@ -453,68 +485,93 @@ def page_url(slug):
 def header_html(page):
     links = []
     for label, href, slug in NAV:
-        cur = ' aria-current="page"' if slug is not None and slug == page["slug"] else ""
+        cur = ' aria-current="page"' if slug == "app" or (slug is not None and slug == page["slug"]) else ""
         links.append(f'<a href="{href}"{cur}>{label}</a>')
-    nav = "\n      ".join(links)
+    nav = "\n        ".join(links)
+
+    app_links = []
+    for label, href, slug in APP_NAV:
+        cur = ' aria-current="page"' if slug is not None and slug == page["slug"] else ""
+        app_links.append(f'<a href="{href}"{cur}>{label}</a>')
+    app_nav = "\n        ".join(app_links)
+
     return f"""<a class="skip-link" href="#main">Skip to content</a>
 <header class="site">
   <div class="navbar">
-    <a class="brand" href="{{{{home}}}}">{MARK_SVG}<span>Geodemia GPS Cam</span></a>
-    <nav class="navlinks" aria-label="Main">
-      {nav}
+    <a class="brand" href="{GEODEMIA_URL}" aria-label="Geodemia home">
+      <img src="{{{{root}}}}assets/brand/geodemia-logo.png" alt="Geodemia" width="100" height="48">
+    </a>
+    <nav class="navlinks" aria-label="Geodemia">
+        {nav}
     </nav>
     <div class="navbar-actions">
-      <a class="coffee-pill" href="{{{{home}}}}#tea"><span>Buy me a tea</span></a>
+      <a class="btn-connect" href="{CONTACT_URL}">Connect</a>
       <button class="icon-btn js-only" id="themeToggle" type="button" aria-label="Switch theme">{SUN}{MOON}</button>
       <button class="icon-btn menu-btn js-only" id="menuToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobilePanel"><span></span></button>
     </div>
   </div>
-  <nav class="mobile-panel" id="mobilePanel" data-open="false" aria-label="Main, mobile">
-    {nav}
+  <nav class="mobile-panel" id="mobilePanel" data-open="false" aria-label="Geodemia, mobile">
+        {nav}
+    <a class="btn-connect mobile-connect" href="{CONTACT_URL}">Connect</a>
   </nav>
-</header>"""
+</header>
+<div class="subnav">
+  <div class="subnav-inner">
+    <a class="subnav-title" href="{{{{home}}}}">Geodemia GPS Cam</a>
+    <nav class="subnav-links" aria-label="Geodemia GPS Cam">
+        {app_nav}
+    </nav>
+    <span class="subnav-version" aria-label="Current version">{VERSION}</span>
+  </div>
+</div>"""
 
 
 def footer_html():
     return f"""<footer class="site">
   <div class="wrap">
-    <div class="foot-grid">
+    <div class="foot-row">
       <div class="foot-brand">
-        <a class="brand" href="{{{{home}}}}">{MARK_SVG}<span>Geodemia GPS Cam</span></a>
-        <p>A free, open-source Android camera for photos that need to show where and when they were taken. Built in India.</p>
-        <p>Free and ad-free. <a href="{{{{home}}}}#tea">Buy me a tea</a> if you find it useful.</p>
+        <a class="foot-title" href="{GEODEMIA_URL}">Geodemia</a>
+        <p class="foot-desc">Geodemia GPS Cam is a free, open-source Android camera that stamps GPS location, address, map and
+          time onto every photo, then signs it on your phone so edits can be detected. No ads, no paywall, works offline.</p>
+        <p class="foot-desc">Free and ad-free. <a href="{{{{home}}}}#tea">Buy me a tea</a> if you find it useful.</p>
+        <div class="foot-social">
+          <a class="social-btn" href="{FACEBOOK_URL}" aria-label="Geodemia on Facebook" rel="noopener">{FACEBOOK}</a>
+          <a class="social-btn" href="{LINKEDIN_URL}" aria-label="Geodemia on LinkedIn" rel="noopener">{LINKEDIN}</a>
+        </div>
       </div>
-      <nav aria-labelledby="foot-app">
-        <h2 id="foot-app">App</h2>
+      <nav class="foot-nav" aria-labelledby="foot-quick">
+        <h2 id="foot-quick">Quick Links</h2>
         <ul>
-          <li><a href="{{{{root}}}}download/">Download</a></li>
-          <li><a href="{{{{home}}}}#try">Try the stamp</a></li>
-          <li><a href="{{{{root}}}}changelog/">Changelog</a></li>
-          <li><a href="{{{{root}}}}support/">Support</a></li>
+          <li><a href="{{{{home}}}}">Geodemia GPS Cam</a></li>
+          <li><a href="{ABOUT_URL}">About</a></li>
+          <li><a href="{SERVICES_URL}">Services</a></li>
+          <li><a href="{TOOLS_URL}">Geodemia Tools</a></li>
+          <li><a href="{AI_URL}">Geodemia AI</a></li>
+          <li><a href="{NEWS_URL}">News</a></li>
+          <li><a href="{BLOG_URL}">Blog</a></li>
+          <li><a href="{CONTACT_URL}">Contact</a></li>
         </ul>
       </nav>
-      <nav aria-labelledby="foot-project">
-        <h2 id="foot-project">Project</h2>
-        <ul>
-          <li><a href="{REPO_URL}">Source on GitHub</a></li>
-          <li><a href="{REPO_URL}/issues">Issues</a></li>
-          <li><a href="{{{{root}}}}support/#security">Report a security issue</a></li>
-          <li><a href="mailto:{EMAIL}">{EMAIL}</a></li>
-        </ul>
-      </nav>
-      <nav aria-labelledby="foot-legal">
-        <h2 id="foot-legal">Legal</h2>
-        <ul>
-          <li><a href="{{{{root}}}}privacy/">Privacy policy</a></li>
-          <li><a href="{{{{root}}}}terms/">Terms of use</a></li>
-          <li><a href="{{{{root}}}}licenses/">Licences</a></li>
-        </ul>
-      </nav>
+      <div class="foot-contact">
+        <h2 id="foot-touch">Get in touch</h2>
+        <p><a href="mailto:info@geodemia.com">info@geodemia.com</a></p>
+        <p><a href="mailto:{EMAIL}">{EMAIL}</a></p>
+        <p class="small"><a href="{{{{root}}}}support/">App support</a></p>
+      </div>
     </div>
+    <nav class="foot-app" aria-label="Geodemia GPS Cam links">
+      <a href="{{{{root}}}}download/">Download</a>
+      <a href="{{{{root}}}}changelog/">Changelog</a>
+      <a href="{{{{root}}}}support/">Support</a>
+      <a href="{{{{root}}}}privacy/">Privacy</a>
+      <a href="{{{{root}}}}terms/">Terms</a>
+      <a href="{{{{root}}}}licenses/">Licences</a>
+      <a href="{REPO_URL}">Source</a>
+    </nav>
     <div class="foot-bottom">
-      <p>This website sets no cookies and loads nothing from other servers.</p>
-      <p class="mono">Version {VERSION}</p>
-      <p>&copy; {YEAR} <a href="https://geodemia.com/">Geodemia</a> &middot; GPL-3.0-or-later</p>
+      <p>&copy; {YEAR} Geodemia. All rights reserved.</p>
+      <p>Geodemia GPS Cam is free software under <a href="{{{{root}}}}licenses/">GPL-3.0-or-later</a>.</p>
     </div>
   </div>
 </footer>"""
@@ -666,8 +723,8 @@ def shell(page, body, screens, asset_v):
 <meta property="og:image:alt" content="Geodemia GPS Cam: every photo, exactly where and when it happened.">
 <meta property="og:locale" content="en_IN">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#F5F7F8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#4632DA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F0B24" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" sizes="32x32" href="{{{{root}}}}assets/icons/favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="{{{{root}}}}assets/icons/icon-192.png">
@@ -900,7 +957,7 @@ EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
 
 
 def target_file(path):
-    """Map a URL path under /geotagcamera/ to a file in OUT."""
+    """Map a URL path under /geodemiagpscam/ to a file in OUT."""
     rel = path[len(BASE_PATH):]
     f = OUT / rel
     if rel == "" or rel.endswith("/"):

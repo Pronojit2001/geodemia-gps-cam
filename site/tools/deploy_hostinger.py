@@ -10,7 +10,9 @@ Credentials come from hostinger.properties in the project root (gitignored):
     user = u123456789
     password = ...
     port = 21
-    remote_dir = public_html/geodemiagpscam
+    remote_dir = domains/geodemia.com/public_html/geodemiagpscam
+    # remote_dir is relative to the FTP login home. On Hostinger the login home is
+    # often "/" while the live docroot is domains/<domain>/public_html.
     # protocol = ftps        # default ftps (explicit TLS); use ftp only if the host refuses
     # tls_verify = true      # default true; set false only if the host uses a self-signed cert
 
@@ -47,7 +49,7 @@ def load_config():
         if not cfg.get(key):
             sys.exit(f"deploy_hostinger: '{key}' is missing from {CONFIG.name}")
     cfg.setdefault("port", "21")
-    cfg.setdefault("remote_dir", "public_html/geodemiagpscam")
+    cfg.setdefault("remote_dir", "geodemiagpscam")
     cfg.setdefault("protocol", "ftps")
     cfg.setdefault("tls_verify", "true")
     return cfg
@@ -74,17 +76,21 @@ def connect(cfg):
     return ftp
 
 
-def ensure_dir(ftp, path):
-    parts = [p for p in path.split("/") if p]
-    done = []
-    for part in parts:
-        done.append(part)
-        target = "/".join(done)
+def ensure_dir(ftp, path, home="/"):
+    """Create path, either relative to home or absolute when it starts with '/'.
+
+    Hostinger's FTP home is often /public_html while the live docroot for an
+    addon domain is /domains/<domain>/public_html, which is *not* inside the
+    home. Use an absolute remote_dir for that case.
+    """
+    start = "/" if path.startswith("/") else home
+    ftp.cwd(start)
+    for part in [p for p in path.split("/") if p]:
         try:
-            ftp.cwd(target)
+            ftp.cwd(part)
         except ftplib.error_perm:
-            ftp.mkd(target)
-            ftp.cwd(target)
+            ftp.mkd(part)
+            ftp.cwd(part)
 
 
 def files_to_upload():
@@ -111,28 +117,32 @@ def main():
         return
 
     cfg = load_config()
-    remote_dir = cfg["remote_dir"].strip("/")
-    if not remote_dir:
+    remote_dir = cfg["remote_dir"]
+    if remote_dir.startswith("/"):
+        remote_dir = "/" + remote_dir.strip("/")
+    else:
+        remote_dir = remote_dir.strip("/")
+    if not remote_dir.strip("/"):
         sys.exit("deploy_hostinger: refusing to upload to the account root; set remote_dir")
 
     print(f"Connecting to {cfg['host']}:{cfg['port']} ({cfg['protocol']}) ...")
     ftp = connect(cfg)
+    home = ftp.pwd()
+    print(f"FTP home is {home}")
     try:
-        ensure_dir(ftp, remote_dir)
+        ensure_dir(ftp, remote_dir, home)
         print(f"Uploading into {remote_dir}/")
         sent = 0
         for local, rel in zip(files, relative):
             target_dir = posixpath.dirname(rel)
-            if target_dir:
-                ensure_dir(ftp, f"{remote_dir}/{target_dir}")
-            else:
-                ftp.cwd(remote_dir)
+            ensure_dir(ftp, f"{remote_dir}/{target_dir}" if target_dir else remote_dir, home)
             with open(local, "rb") as fh:
                 ftp.storbinary(f"STOR {posixpath.basename(rel)}", fh)
             sent += 1
             if sent % 25 == 0 or sent == len(files):
                 print(f"  {sent}/{len(files)}")
-        print(f"Done. {sent} files uploaded to {remote_dir}/")
+        shown = remote_dir if remote_dir.startswith("/") else f"{home.rstrip('/')}/{remote_dir}"
+        print(f"Done. {sent} files uploaded to {shown.rstrip('/')}/")
         print("Open https://geodemia.com/geodemiagpscam/ to check.")
     finally:
         try:
