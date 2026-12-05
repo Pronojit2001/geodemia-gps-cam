@@ -54,10 +54,10 @@ import com.geodemia.gpscam.ui.capture.CaptureUiState
 import com.geodemia.gpscam.ui.theme.ChromeTokens
 import com.geodemia.gpscam.ui.theme.ProofColors
 
-private val ChromeBase = ChromeTokens.Base
-private val Ink = ChromeTokens.Ink
-private val Muted = ChromeTokens.Muted
-private val Outline = ChromeTokens.OutlineSoft
+private val ChromeBase = Color(0xFFF4F7F3)
+private val Ink = Color(0xFF172B52)
+private val Muted = Color(0xFF5E6F84)
+private val Outline = Color(0x33445C82)
 private val AccentVerified = ProofColors.Verified
 
 /**
