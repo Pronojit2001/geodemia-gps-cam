@@ -51,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -88,6 +89,7 @@ import coil.compose.AsyncImage
 import com.geodemia.gpscam.data.PhotoEntity
 import com.geodemia.gpscam.ui.common.AppScaffold
 import com.geodemia.gpscam.ui.common.rememberPhotoPicker
+import com.geodemia.gpscam.ui.review.ReviewFilename
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -163,8 +165,8 @@ fun GalleryScreen(
                     Icon(Icons.Outlined.SelectAll, contentDescription = "Select all")
                 }
                 IconButton(onClick = {
-                    val uris = photos.orEmpty().filter { it.id in selected }.map { it.filePath }
-                    if (uris.isNotEmpty()) shareMultiple(context, uris)
+                    val items = photos.orEmpty().filter { it.id in selected }
+                    if (items.isNotEmpty()) shareMultiple(context, items)
                 }) { Icon(Icons.Outlined.Share, contentDescription = "Share") }
                 IconButton(onClick = { confirmDelete = true }) {
                     Icon(Icons.Outlined.Delete, contentDescription = "Delete")
@@ -465,6 +467,26 @@ private fun PhotoTile(
             TileStatus.TAMPERED -> StatusBadge(Icons.Filled.ErrorOutline, MaterialTheme.colorScheme.error, "Edited since capture")
             else -> Unit
         }
+        if (photo.isVideo) {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xB3000000))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Video", tint = Color.White, modifier = Modifier.size(12.dp))
+                Text(
+                    text = ReviewFilename.formatDuration(photo.durationMs ?: 0L),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
         if (selecting) {
             Box(
                 modifier = Modifier
@@ -520,17 +542,25 @@ private fun dayLabel(epochMs: Long): String {
     return SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(epochMs))
 }
 
-private fun shareMultiple(context: Context, uriStrings: List<String>) {
+private fun shareMultiple(context: Context, items: List<PhotoEntity>) {
+    val allVideos = items.all { it.isVideo }
+    val anyVideo = items.any { it.isVideo }
+    val mimeType = when {
+        allVideos -> "video/mp4"
+        anyVideo -> "*/*"
+        else -> "image/jpeg"
+    }
+    val uriStrings = items.map { it.filePath }
     val intent = if (uriStrings.size == 1) {
         Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, Uri.parse(uriStrings.first()))
         }
     } else {
         Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "image/jpeg"
+            type = mimeType
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uriStrings.map { Uri.parse(it) }))
         }
     }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, "Share photos"))
+    context.startActivity(Intent.createChooser(intent, if (allVideos) "Share videos" else "Share"))
 }

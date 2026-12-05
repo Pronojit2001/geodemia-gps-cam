@@ -134,7 +134,8 @@ class ProjectReport(private val context: Context) {
         val imageH = blockH
         var missingReason = "Photo file not found on this phone"
         val bmp = try {
-            loadScaled(Uri.parse(p.filePath), (imageW * 2).toInt(), (imageH * 2).toInt())
+            if (p.isVideo) loadVideoFrame(Uri.parse(p.filePath))
+            else loadScaled(Uri.parse(p.filePath), (imageW * 2).toInt(), (imageH * 2).toInt())
         } catch (e: java.io.FileNotFoundException) {
             null
         } catch (e: SecurityException) {
@@ -184,14 +185,30 @@ class ProjectReport(private val context: Context) {
         text(c, "SHA-256 ${p.sha256Hash.take(16)}…", x, y, w, mono, 1)
     }
 
-    private fun verificationLine(p: PhotoEntity): Pair<String, Int> =
-        when (val outcome = runCatching { PhotoVerification.verifyUri(context, Uri.parse(p.filePath)) }.getOrDefault(VerificationOutcome.Unreadable)) {
+    private fun verificationLine(p: PhotoEntity): Pair<String, Int> {
+        val outcome = runCatching {
+            val uri = Uri.parse(p.filePath)
+            if (p.isVideo) PhotoVerification.verifyVideoUri(context, uri, p)
+            else PhotoVerification.verifyUri(context, uri)
+        }.getOrDefault(VerificationOutcome.Unreadable)
+        return when (outcome) {
             is VerificationOutcome.Untampered -> "Verified: unchanged since capture" to GREEN
             is VerificationOutcome.MetadataUnavailable -> "Image intact; location metadata missing, not checked" to AMBER
             is VerificationOutcome.Edited -> "Changed since capture: does not match its signature" to RED
             VerificationOutcome.NoProof -> "No GeoTag proof in this file" to GREY
             VerificationOutcome.Unreadable -> "File missing or unreadable, not verified" to GREY
         }
+    }
+
+    private fun loadVideoFrame(uri: Uri): Bitmap? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            retriever.getFrameAtTime(0)
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
 
     private fun fact(c: Canvas, label: String, value: String, x: Float, y: Float, w: Float): Float {
         val ny = text(c, label.uppercase(Locale.getDefault()), x, y, w, this.label, 1)

@@ -43,6 +43,9 @@ fun hasLocationPermission(context: Context): Boolean =
     context.granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
         context.granted(Manifest.permission.ACCESS_COARSE_LOCATION)
 
+fun hasAudioPermission(context: Context): Boolean =
+    context.granted(Manifest.permission.RECORD_AUDIO)
+
 fun hasCapturePermissions(context: Context): Boolean = hasCameraPermission(context) && hasLocationPermission(context)
 
 /** Opens this app's page in system Settings, the only way back after "Don't ask again". */

@@ -5,10 +5,14 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.geodemia.gpscam.exif.JpegCanonical
 import java.io.File
+import java.io.InputStream
+import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 data class IntegrityResult(
@@ -75,6 +79,55 @@ object PhotoIntegrity {
     /** The canonical hash alone, for a photo that has to be saved unsigned. */
     fun hashOnly(file: File): String =
         JpegCanonical.canonicalDigest(file.readBytes()).joinToString("") { "%02x".format(it) }
+
+    /** Streaming SHA-256 hex digest for large files (videos), using O(1) memory. */
+    fun hashStream(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n <= 0) break
+            digest.update(buffer, 0, n)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Signs a raw stream (used for recorded MP4 videos) with the device Keystore EC key. */
+    fun signStream(input: InputStream, claims: ProofClaims): IntegrityResult {
+        val hashHex = hashStream(input)
+        val signatureBytes = try {
+            signWith(getOrCreateKeyPair(), claims, hashHex)
+        } catch (e: Exception) {
+            if (e is java.io.IOException) throw e
+            AppLog.w("Integrity", "signing key unusable, replacing it", e)
+            runCatching { KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS) }
+            signWith(getOrCreateKeyPair(), claims, hashHex)
+        }
+        return IntegrityResult(
+            sha256Hex = hashHex,
+            signatureBase64 = Base64.getEncoder().encodeToString(signatureBytes),
+            keyAlias = KEY_ALIAS,
+            publicKeyBase64 = Base64.getEncoder().encodeToString(publicKeyEncoded()),
+            claims = claims
+        )
+    }
+
+    /** Verifies a signature against [publicKeyBase64], [claims], and [hashHex]. */
+    fun verifySignature(
+        publicKeyBase64: String,
+        claims: ProofClaims,
+        hashHex: String,
+        signatureBase64: String
+    ): Boolean = runCatching {
+        val pubBytes = Base64.getDecoder().decode(publicKeyBase64)
+        val pubKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(pubBytes))
+        val sigBytes = Base64.getDecoder().decode(signatureBase64)
+        Signature.getInstance("SHA256withECDSA").run {
+            initVerify(pubKey)
+            update(claims.signedMessage(hashHex))
+            verify(sigBytes)
+        }
+    }.getOrDefault(false)
 
     private fun signWith(privateKey: PrivateKey, claims: ProofClaims, hashHex: String): ByteArray =
         Signature.getInstance("SHA256withECDSA").run {

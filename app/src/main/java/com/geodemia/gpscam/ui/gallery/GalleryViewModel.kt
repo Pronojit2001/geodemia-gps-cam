@@ -281,7 +281,11 @@ class GalleryViewModel(
                 return@withContext
             }
         }
-        val outcome = PhotoVerification.verifyUri(context, uri)
+        val outcome = if (photo.isVideo) {
+            PhotoVerification.verifyVideoUri(context, uri, photo)
+        } else {
+            PhotoVerification.verifyUri(context, uri)
+        }
         val status = when (outcome) {
             is VerificationOutcome.Untampered -> TileStatus.VERIFIED
             is VerificationOutcome.Edited -> TileStatus.TAMPERED

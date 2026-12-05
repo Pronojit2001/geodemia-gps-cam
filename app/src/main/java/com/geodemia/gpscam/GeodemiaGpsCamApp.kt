@@ -1,13 +1,20 @@
 package com.geodemia.gpscam
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.decode.VideoFrameDecoder
 import com.geodemia.gpscam.location.map.OfflineMaps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class GeodemiaGpsCamApp : Application() {
+class GeodemiaGpsCamApp : Application(), ImageLoaderFactory {
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components { add(VideoFrameDecoder.Factory()) }
+        .build()
 
     /** Lives as long as the process; for work that must outlast any one screen. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

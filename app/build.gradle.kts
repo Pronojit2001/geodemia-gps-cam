@@ -235,6 +235,8 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+    implementation(libs.androidx.camera.video)
+    implementation(libs.androidx.camera.effects)
     // Night / HDR, only where the phone maker exposes them (CameraX Extensions)
     implementation(libs.androidx.camera.extensions)
 
@@ -262,8 +264,9 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
-    // Coil for gallery thumbnails
+    // Coil for gallery thumbnails (images + video frames)
     implementation(libs.coil.compose)
+    implementation(libs.coil.video)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

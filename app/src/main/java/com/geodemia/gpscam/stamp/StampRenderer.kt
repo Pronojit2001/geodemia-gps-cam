@@ -82,4 +82,34 @@ object StampRenderer {
 
         return output
     }
+
+    /**
+     * Renders [spec] onto a transparent [width]x[height] ARGB_8888 bitmap using
+     * the same synthetic density as [stamp], for real-time video overlay blitting.
+     */
+    fun renderOverlayBitmap(
+        context: Context,
+        width: Int,
+        height: Int,
+        spec: StampSpec
+    ): Bitmap {
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val density = Density(density = minOf(width, height) / REFERENCE_SHORT_SIDE_DP, fontScale = 1f)
+        val fontFamilyResolver = createFontFamilyResolver(context)
+        val textMeasurer = TextMeasurer(
+            defaultFontFamilyResolver = fontFamilyResolver,
+            defaultDensity = density,
+            defaultLayoutDirection = LayoutDirection.Ltr
+        )
+        val canvasDrawScope = CanvasDrawScope()
+        canvasDrawScope.draw(
+            density = density,
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = Canvas(android.graphics.Canvas(output)),
+            size = Size(width.toFloat(), height.toFloat())
+        ) {
+            StampPainter.draw(this, spec, textMeasurer)
+        }
+        return output
+    }
 }

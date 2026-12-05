@@ -33,5 +33,16 @@ data class PhotoEntity(
     /** Note burned into the stamp at capture time (part of the signed pixels). Schema v2. */
     val note: String? = null,
     /** Place name shown on the stamp ("Champadanga, West Bengal"), for lists and reports. Schema v2. */
-    val placeName: String? = null
-)
+    val placeName: String? = null,
+    /** "photo" or "video". Schema v4. */
+    val mediaType: String = MEDIA_TYPE_PHOTO,
+    /** Video duration in milliseconds, or null for photos. Schema v4. */
+    val durationMs: Long? = null
+) {
+    val isVideo: Boolean get() = mediaType == MEDIA_TYPE_VIDEO
+
+    companion object {
+        const val MEDIA_TYPE_PHOTO = "photo"
+        const val MEDIA_TYPE_VIDEO = "video"
+    }
+}

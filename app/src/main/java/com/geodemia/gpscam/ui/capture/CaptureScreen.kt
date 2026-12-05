@@ -31,6 +31,11 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -87,6 +92,11 @@ import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Timer10
 import androidx.compose.material.icons.filled.Timer3
@@ -160,9 +170,11 @@ import com.geodemia.gpscam.stamp.StampOverlay
 import com.geodemia.gpscam.stamp.StampTemplate
 import com.geodemia.gpscam.ui.common.anchorForFraction
 import com.geodemia.gpscam.ui.permissions.CAPTURE_PERMISSIONS
+import com.geodemia.gpscam.ui.permissions.hasAudioPermission
 import com.geodemia.gpscam.ui.permissions.hasCameraPermission
 import com.geodemia.gpscam.ui.permissions.hasLocationPermission
 import com.geodemia.gpscam.ui.permissions.openAppSettings
+import com.geodemia.gpscam.ui.review.ReviewFilename
 import com.geodemia.gpscam.ui.review.ReviewScreen
 import com.geodemia.gpscam.ui.theme.GeoTagChromeTheme
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -274,6 +286,9 @@ private fun CameraContent(
     val scope = rememberCoroutineScope()
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val mediaMode by viewModel.mediaMode.collectAsStateWithLifecycle()
+    val videoState by viewModel.videoState.collectAsStateWithLifecycle()
+    val isRecording = videoState is VideoRecordingState.Recording
     val locationChip by viewModel.locationChip.collectAsStateWithLifecycle()
     val liveSpec by viewModel.liveSpec.collectAsStateWithLifecycle()
     val lastCaptureUri by viewModel.lastCaptureUri.collectAsStateWithLifecycle()
@@ -298,8 +313,20 @@ private fun CameraContent(
 
     var lensFacing by remember { mutableStateOf(CameraSelector.DEFAULT_BACK_CAMERA) }
     var hasFrontCamera by remember { mutableStateOf(false) }
+    var hasAudio by remember { mutableStateOf(hasAudioPermission(context)) }
+    var micEnabled by rememberSaveable { mutableStateOf(true) }
+    var askedAudio by rememberSaveable { mutableStateOf(false) }
+    val audioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasAudio = granted || hasAudioPermission(context)
+        if (!granted) {
+            scope.launch { snackbarHostState.showSnackbar("Microphone off — video will record without audio.") }
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasAudio = hasAudioPermission(context) }
+    BackHandler(enabled = isRecording) { viewModel.stopVideoRecording() }
     val flashMode by viewModel.flashMode.collectAsStateWithLifecycle()
-    var aspect by remember { mutableStateOf(CaptureAspect.RATIO_4_3) }
+    var photoAspect by remember { mutableStateOf(CaptureAspect.RATIO_4_3) }
+    val aspect = if (mediaMode == CaptureMediaMode.VIDEO) CaptureAspect.RATIO_16_9 else photoAspect
     // The grid button cycles off -> grid -> grid + level.
     var gridMode by rememberSaveable { mutableIntStateOf(GRID_ON) }
     val gridOn = gridMode != GRID_OFF
@@ -344,6 +371,23 @@ private fun CameraContent(
             .build()
     }
 
+    val videoCapture = remember {
+        val recorder = Recorder.Builder()
+            .setQualitySelector(
+                QualitySelector.fromOrderedList(
+                    listOf(Quality.FHD, Quality.HD, Quality.SD),
+                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+                )
+            )
+            .build()
+        VideoCapture.withOutput(recorder)
+    }
+    val videoStampOverlay = remember(context) { VideoStampOverlay(context) }
+    DisposableEffect(videoStampOverlay) { onDispose { videoStampOverlay.close() } }
+    LaunchedEffect(liveSpec, dragAnchor) {
+        videoStampOverlay.updateSpec(liveSpec?.let { spec -> dragAnchor?.let { spec.copy(anchor = it) } ?: spec })
+    }
+
     // Keep the saved photo upright however the phone is held, including with
     // system auto-rotate off (the activity doesn't rotate then, so the display
     // rotation alone would be wrong). The same reading turns the on-screen
@@ -357,6 +401,7 @@ private fun CameraContent(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { autoRotate = isAutoRotateOn(context) }
     val captureRotation = if (autoRotate && !compactWindow) displayRotation else deviceRotation
     LaunchedEffect(imageCapture, captureRotation) { imageCapture.targetRotation = captureRotation }
+    LaunchedEffect(videoCapture, captureRotation) { videoCapture.targetRotation = captureRotation }
     DisposableEffect(imageCapture) {
         val listener = object : OrientationEventListener(context) {
             override fun onOrientationChanged(degrees: Int) {
@@ -423,7 +468,7 @@ private fun CameraContent(
     val latestFrame by rememberUpdatedState(frameSize)
     // Rebind on a meaningful frame-shape change only, not on every pixel of layout.
     val frameShape = if (frameSize.height > 0) (frameSize.width * 100) / frameSize.height else 0
-    LaunchedEffect(lensFacing, imageCapture, cameraMode, frameShape, displayRotation) {
+    LaunchedEffect(lensFacing, imageCapture, videoCapture, mediaMode, cameraMode, frameShape, displayRotation) {
         val frame = latestFrame
         if (frame.width <= 0 || frame.height <= 0) return@LaunchedEffect
         // Right after an aspect change the frame is still the old shape for one
@@ -442,23 +487,29 @@ private fun CameraContent(
         provider = p
         hasFrontCamera = runCatching { p.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false)
 
-        // The phone maker's modes: offered only if this camera stack provides them.
-        val ext = extensionsManager ?: try {
-            context.getExtensionsManager(p).also { extensionsManager = it }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
+        // The phone maker's modes: offered only in photo mode and if this camera stack provides them.
+        val ext = if (mediaMode == CaptureMediaMode.PHOTO) {
+            extensionsManager ?: try {
+                context.getExtensionsManager(p).also { extensionsManager = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        } else null
         ensureActive()
-        availableModes = listOf(ExtensionMode.NONE) + NATIVE_MODES.filter { mode ->
-            ext != null && runCatching { ext.isExtensionAvailable(lensFacing, mode) }.getOrDefault(false)
+        availableModes = if (mediaMode == CaptureMediaMode.PHOTO) {
+            listOf(ExtensionMode.NONE) + NATIVE_MODES.filter { mode ->
+                ext != null && runCatching { ext.isExtensionAvailable(lensFacing, mode) }.getOrDefault(false)
+            }
+        } else {
+            listOf(ExtensionMode.NONE)
         }
         if (cameraMode !in availableModes) {
             cameraMode = ExtensionMode.NONE
             return@LaunchedEffect
         }
-        val selector = if (cameraMode != ExtensionMode.NONE && ext != null) {
+        val selector = if (mediaMode == CaptureMediaMode.PHOTO && cameraMode != ExtensionMode.NONE && ext != null) {
             ext.getExtensionEnabledCameraSelector(lensFacing, cameraMode)
         } else lensFacing
 
@@ -471,10 +522,12 @@ private fun CameraContent(
         val viewPort = ViewPort.Builder(Rational(frame.width, frame.height), displayRotation)
             .setScaleType(ViewPort.FILL_CENTER)
             .build()
+        val captureUseCase: UseCase = if (mediaMode == CaptureMediaMode.VIDEO) videoCapture else imageCapture
         val group = UseCaseGroup.Builder()
             .setViewPort(viewPort)
             .addUseCase(preview)
-            .addUseCase(imageCapture)
+            .addUseCase(captureUseCase)
+            .apply { if (mediaMode == CaptureMediaMode.VIDEO) addEffect(videoStampOverlay.effect) }
             .build()
         // Drop the old camera first: while the session is closing (the phone
         // maker's Night/HDR extensions can take long to close), taps, pinch and
@@ -482,7 +535,7 @@ private fun CameraContent(
         camera = null
         val result = runCatching {
             bound.unbindFrom(p)
-            p.bindToLifecycle(lifecycleOwner, selector, group).also { bound.set(preview, imageCapture) }
+            p.bindToLifecycle(lifecycleOwner, selector, group).also { bound.set(preview, captureUseCase) }
         }
         result.onSuccess { cam ->
             camera = cam
@@ -574,23 +627,45 @@ private fun CameraContent(
         val tilt = screenGravity()?.let { Tilt.fromGravity(it[0], it[1], it[2]) }
         viewModel.capture(imageCapture, aspect, mirror = lensFacing == CameraSelector.DEFAULT_FRONT_CAMERA, tilt = tilt)
     }
+    val onSelectMediaMode: (CaptureMediaMode) -> Unit = { targetMode ->
+        if (targetMode != mediaMode && !isRecording) {
+            if (targetMode == CaptureMediaMode.VIDEO && !hasAudio && !askedAudio) {
+                askedAudio = true
+                audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            freeze()
+            viewModel.setMediaMode(targetMode)
+        }
+    }
     val onShutter: () -> Unit = {
-        when {
-            countdown != null -> { countdownJob?.cancel(); countdown = null }
-            timerSeconds == 0 -> takeShot()
-            else -> countdownJob = scope.launch {
-                try {
-                    for (s in timerSeconds downTo 1) { countdown = s; delay(1000) }
-                } finally {
-                    countdown = null
+        if (mediaMode == CaptureMediaMode.VIDEO) {
+            if (isRecording) {
+                viewModel.stopVideoRecording()
+            } else {
+                scope.launch {
+                    shutterScale.animateTo(0.9f, tween(90))
+                    shutterScale.animateTo(1f, tween(90))
                 }
-                if (viewModel.uiState.value is CaptureUiState.Idle) takeShot()
+                viewModel.startVideoRecording(videoCapture, withAudio = hasAudio && micEnabled)
+            }
+        } else {
+            when {
+                countdown != null -> { countdownJob?.cancel(); countdown = null }
+                timerSeconds == 0 -> takeShot()
+                else -> countdownJob = scope.launch {
+                    try {
+                        for (s in timerSeconds downTo 1) { countdown = s; delay(1000) }
+                    } finally {
+                        countdown = null
+                    }
+                    if (viewModel.uiState.value is CaptureUiState.Idle) takeShot()
+                }
             }
         }
     }
 
-    // Torch: the flash button's fourth step, a constant light for dark spaces.
-    LaunchedEffect(flashMode, camera, hasFlash) {
+    // Torch: the flash button's fourth step (or video light in video mode), a constant light for dark spaces.
+    LaunchedEffect(flashMode, mediaMode, camera, hasFlash) {
         camera?.let { cam -> runCatching { cam.cameraControl.enableTorch(hasFlash && flashMode == FLASH_TORCH) } }
     }
     // A rebind starts with focus and exposure free again.
@@ -608,8 +683,10 @@ private fun CameraContent(
         }
     }
     val onAspect: () -> Unit = {
-        freeze()
-        aspect = nextAspect(aspect)
+        if (mediaMode == CaptureMediaMode.PHOTO) {
+            freeze()
+            photoAspect = nextAspect(photoAspect)
+        }
     }
     val onSwitch: () -> Unit = {
         freeze()
@@ -658,6 +735,7 @@ private fun CameraContent(
             gravity = ::screenGravity,
             countdown = countdown,
             focusLocked = focusLocked,
+            videoState = videoState,
             onTap = { offset ->
                 reticle = offset
                 exposureVisibleAt = System.currentTimeMillis()
@@ -704,10 +782,23 @@ private fun CameraContent(
                 ) {
                     ControlButtons(
                         iconRotation, hasFlash, flashMode, aspect, gridMode, timerSeconds,
-                        onFlash = { viewModel.setFlashMode(nextFlash(flashMode)) },
+                        isVideoMode = mediaMode == CaptureMediaMode.VIDEO,
+                        isRecording = isRecording,
+                        micOn = hasAudio && micEnabled,
+                        onFlash = {
+                            if (mediaMode == CaptureMediaMode.VIDEO) {
+                                viewModel.setFlashMode(if (flashMode == FLASH_TORCH) ImageCapture.FLASH_MODE_OFF else FLASH_TORCH)
+                            } else {
+                                viewModel.setFlashMode(nextFlash(flashMode))
+                            }
+                        },
                         onAspect = onAspect,
                         onGrid = { gridMode = (gridMode + 1) % 3 },
                         onTimer = { timerSeconds = nextTimer(timerSeconds) },
+                        onMicToggle = {
+                            if (!hasAudio) audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            else micEnabled = !micEnabled
+                        },
                         onSettings = onOpenSettings
                     )
                     GlassIconButton(Icons.Outlined.Folder, "Project and note: ${activeProject?.name ?: "none"}", { showContextSheet = true }, iconRotation)
@@ -722,11 +813,28 @@ private fun CameraContent(
                         .fillMaxHeight()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical))
                 ) {
-                    ThumbnailControl(lastCaptureUri, onOpenGallery, iconRotation)
+                    if (isRecording) {
+                        PauseResumeControl(
+                            paused = (videoState as? VideoRecordingState.Recording)?.paused == true,
+                            onClick = { viewModel.pauseOrResumeVideoRecording() },
+                            contentModifier = iconRotation
+                        )
+                    } else {
+                        ThumbnailControl(lastCaptureUri, onOpenGallery, iconRotation)
+                    }
                     ZoomPresets(zoomRatio, minZoom, maxZoom, vertical = true, onZoom = { applyZoom(it) })
+                    if (!isRecording) {
+                        MediaModeToggle(mediaMode, vertical = true, onSelect = onSelectMediaMode)
+                    }
                     ModePicker(availableModes, cameraMode, vertical = true) { cameraMode = it }
-                    ShutterControl(shutterEnabled, { shutterScale.value }, onShutter)
-                    SwitchControl(visible = hasFrontCamera, onSwitch = onSwitch, contentModifier = iconRotation)
+                    ShutterControl(
+                        enabled = shutterEnabled,
+                        scale = { shutterScale.value },
+                        mediaMode = mediaMode,
+                        isRecording = isRecording,
+                        onShutter = onShutter
+                    )
+                    SwitchControl(visible = hasFrontCamera && !isRecording, onSwitch = onSwitch, contentModifier = iconRotation)
                 }
             }
         } else {
@@ -745,10 +853,23 @@ private fun CameraContent(
                 ) {
                     ControlButtons(
                         iconRotation, hasFlash, flashMode, aspect, gridMode, timerSeconds,
-                        onFlash = { viewModel.setFlashMode(nextFlash(flashMode)) },
+                        isVideoMode = mediaMode == CaptureMediaMode.VIDEO,
+                        isRecording = isRecording,
+                        micOn = hasAudio && micEnabled,
+                        onFlash = {
+                            if (mediaMode == CaptureMediaMode.VIDEO) {
+                                viewModel.setFlashMode(if (flashMode == FLASH_TORCH) ImageCapture.FLASH_MODE_OFF else FLASH_TORCH)
+                            } else {
+                                viewModel.setFlashMode(nextFlash(flashMode))
+                            }
+                        },
                         onAspect = onAspect,
                         onGrid = { gridMode = (gridMode + 1) % 3 },
                         onTimer = { timerSeconds = nextTimer(timerSeconds) },
+                        onMicToggle = {
+                            if (!hasAudio) audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            else micEnabled = !micEnabled
+                        },
                         onSettings = onOpenSettings,
                         beforeSettings = { Spacer(Modifier.weight(1f)) }
                     )
@@ -790,15 +911,32 @@ private fun CameraContent(
                         ) {
                             CaptureContextRow(activeProject, captureNote, onClick = { showContextSheet = true }, modifier = Modifier.padding(horizontal = 16.dp))
                             ZoomPresets(zoomRatio, minZoom, maxZoom, vertical = false, onZoom = { applyZoom(it) })
+                            if (!isRecording) {
+                                MediaModeToggle(mediaMode, vertical = false, onSelect = onSelectMediaMode)
+                            }
                             ModePicker(availableModes, cameraMode, vertical = false) { cameraMode = it }
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                ThumbnailControl(lastCaptureUri, onOpenGallery, iconRotation)
-                                ShutterControl(shutterEnabled, { shutterScale.value }, onShutter)
-                                SwitchControl(visible = hasFrontCamera, onSwitch = onSwitch, contentModifier = iconRotation)
+                                if (isRecording) {
+                                    PauseResumeControl(
+                                        paused = (videoState as? VideoRecordingState.Recording)?.paused == true,
+                                        onClick = { viewModel.pauseOrResumeVideoRecording() },
+                                        contentModifier = iconRotation
+                                    )
+                                } else {
+                                    ThumbnailControl(lastCaptureUri, onOpenGallery, iconRotation)
+                                }
+                                ShutterControl(
+                                    enabled = shutterEnabled,
+                                    scale = { shutterScale.value },
+                                    mediaMode = mediaMode,
+                                    isRecording = isRecording,
+                                    onShutter = onShutter
+                                )
+                                SwitchControl(visible = hasFrontCamera && !isRecording, onSwitch = onSwitch, contentModifier = iconRotation)
                             }
                         }
                     }
@@ -863,7 +1001,7 @@ private fun CameraContent(
                 review = review,
                 onRetake = { viewModel.retake() },
                 onDone = { viewModel.dismissReview() },
-                onShare = { shareImage(context, review.uri) }
+                onShare = { shareMedia(context, review.uri, review.isVideo) }
             )
         }
     }
@@ -894,7 +1032,8 @@ private fun Viewfinder(
     showLevel: Boolean = false,
     gravity: () -> FloatArray? = { null },
     countdown: Int? = null,
-    focusLocked: Boolean = false
+    focusLocked: Boolean = false,
+    videoState: VideoRecordingState = VideoRecordingState.Idle
 ) {
     val currentAngle by rememberUpdatedState(stampAngle)
     val currentOnPinch by rememberUpdatedState(onPinch)
@@ -953,6 +1092,14 @@ private fun Viewfinder(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                     .clip(CircleShape).background(Glass).padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+        (videoState as? VideoRecordingState.Recording)?.let { rec ->
+            RecordingPill(
+                state = rec,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (focusLocked) 44.dp else 12.dp)
             )
         }
         countdown?.let {
@@ -1088,27 +1235,53 @@ private fun ControlButtons(
     aspect: CaptureAspect,
     gridMode: Int,
     timerSeconds: Int,
+    isVideoMode: Boolean,
+    isRecording: Boolean,
+    micOn: Boolean,
     onFlash: () -> Unit,
     onAspect: () -> Unit,
     onGrid: () -> Unit,
     onTimer: () -> Unit,
+    onMicToggle: () -> Unit,
     onSettings: () -> Unit,
     beforeSettings: @Composable () -> Unit = {}
 ) {
-    if (showFlash) GlassIconButton(flashIcon(flashMode), flashLabel(flashMode), onFlash, iconModifier)
-    GlassTextButton(aspectLabel(aspect), "Aspect ratio ${aspectLabel(aspect)}", onAspect, iconModifier)
+    if (showFlash) {
+        val icon = if (isVideoMode) {
+            if (flashMode == FLASH_TORCH) Icons.Filled.FlashlightOn else Icons.Filled.FlashOff
+        } else flashIcon(flashMode)
+        val label = if (isVideoMode) {
+            if (flashMode == FLASH_TORCH) "Torch on" else "Torch off"
+        } else flashLabel(flashMode)
+        GlassIconButton(icon, label, onFlash, iconModifier)
+    }
+    if (!isVideoMode && !isRecording) {
+        GlassTextButton(aspectLabel(aspect), "Aspect ratio ${aspectLabel(aspect)}", onAspect, iconModifier)
+    }
     GlassIconButton(
         when (gridMode) { GRID_OFF -> Icons.Filled.GridOff; GRID_LEVEL -> Icons.Filled.Straighten; else -> Icons.Filled.GridOn },
         when (gridMode) { GRID_OFF -> "Grid off"; GRID_LEVEL -> "Grid and level on"; else -> "Grid on" },
         onGrid, iconModifier
     )
-    GlassIconButton(
-        when (timerSeconds) { 3 -> Icons.Filled.Timer3; 10 -> Icons.Filled.Timer10; else -> Icons.Filled.TimerOff },
-        if (timerSeconds == 0) "Timer off" else "Timer $timerSeconds seconds",
-        onTimer, iconModifier
-    )
+    if (isVideoMode) {
+        if (!isRecording) {
+            GlassIconButton(
+                if (micOn) Icons.Filled.Mic else Icons.Filled.MicOff,
+                if (micOn) "Microphone on" else "Microphone off",
+                onMicToggle, iconModifier
+            )
+        }
+    } else {
+        GlassIconButton(
+            when (timerSeconds) { 3 -> Icons.Filled.Timer3; 10 -> Icons.Filled.Timer10; else -> Icons.Filled.TimerOff },
+            if (timerSeconds == 0) "Timer off" else "Timer $timerSeconds seconds",
+            onTimer, iconModifier
+        )
+    }
     beforeSettings()
-    GlassIconButton(Icons.Outlined.Settings, "Settings", onSettings, iconModifier)
+    if (!isRecording) {
+        GlassIconButton(Icons.Outlined.Settings, "Settings", onSettings, iconModifier)
+    }
 }
 
 @Composable
@@ -1228,7 +1401,7 @@ private fun ZoomPresets(ratio: Float, min: Float, max: Float, vertical: Boolean,
     val content: @Composable () -> Unit = {
         presets.forEach { preset ->
             val selected = preset == active
-            val label = if (selected) formatZoom(ratio) else formatZoom(preset)
+            val label = formatZoom(preset)
             Box(
                 modifier = Modifier
                     .height(34.dp)
@@ -1239,7 +1412,7 @@ private fun ZoomPresets(ratio: Float, min: Float, max: Float, vertical: Boolean,
                         else Brush.horizontalGradient(listOf(Color(0xD9FFFFFF), Color(0xCFE7EFE6)))
                     )
                     .border(BorderStroke(1.dp, if (selected) Color(0x997DAA64) else Color(0xB3FFFFFF)), CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = "Zoom ${formatZoom(preset)}") { onZoom(preset) }
+                    .clickable(role = Role.Button, onClickLabel = "Zoom $label") { onZoom(preset) }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1328,8 +1501,119 @@ private fun ThumbnailControl(lastCaptureUri: String?, onClick: () -> Unit, rotat
 }
 
 @Composable
-private fun ShutterControl(enabled: Boolean, scale: () -> Float, onShutter: () -> Unit) {
+private fun RecordingPill(state: VideoRecordingState.Recording, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(0xCC111827))
+            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (state.paused) AccentPending else Color(0xFFE53935))
+        )
+        Text(
+            text = (if (state.paused) "PAUSED · " else "") + ReviewFilename.formatDuration(state.elapsedMs),
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (state.audioMuted) {
+            Icon(Icons.Filled.MicOff, contentDescription = "Muted", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(13.dp))
+        }
+    }
+}
+
+@Composable
+private fun MediaModeToggle(
+    mode: CaptureMediaMode,
+    vertical: Boolean,
+    onSelect: (CaptureMediaMode) -> Unit
+) {
+    val content: @Composable () -> Unit = {
+        listOf(CaptureMediaMode.PHOTO to "PHOTO", CaptureMediaMode.VIDEO to "VIDEO").forEach { (m, label) ->
+            val selected = m == mode
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) Ink else Color.Transparent)
+                    .clickable(role = Role.Tab, onClickLabel = label) { onSelect(m) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = if (selected) ChromeBase else InkMuted,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                )
+            }
+        }
+    }
+    if (vertical) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(Glass)
+                .border(BorderStroke(1.dp, GlassBorder), RoundedCornerShape(20.dp))
+                .padding(3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) { content() }
+    } else {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Glass)
+                .border(BorderStroke(1.dp, GlassBorder), CircleShape)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) { content() }
+    }
+}
+
+@Composable
+private fun PauseResumeControl(paused: Boolean, onClick: () -> Unit, contentModifier: Modifier = Modifier) {
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(Glass)
+            .border(BorderStroke(1.dp, GlassBorder), CircleShape)
+            .clickable(role = Role.Button, onClickLabel = if (paused) "Resume recording" else "Pause recording", onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+            contentDescription = if (paused) "Resume recording" else "Pause recording",
+            tint = Ink,
+            modifier = contentModifier.size(26.dp)
+        )
+    }
+}
+
+@Composable
+private fun ShutterControl(
+    enabled: Boolean,
+    scale: () -> Float,
+    mediaMode: CaptureMediaMode,
+    isRecording: Boolean,
+    onShutter: () -> Unit
+) {
     val alpha = if (enabled) 1f else 0.38f
+    val clickLabel = when {
+        mediaMode == CaptureMediaMode.PHOTO -> "Take photo"
+        isRecording -> "Stop recording"
+        else -> "Start recording"
+    }
+    val innerSize by animateDpAsState(if (isRecording) 30.dp else 64.dp, tween(180), label = "shutterInnerSize")
+    val innerCorner by animateDpAsState(if (isRecording) 8.dp else 32.dp, tween(180), label = "shutterInnerCorner")
     Box(contentAlignment = Alignment.Center) {
         Box(
             Modifier
@@ -1348,18 +1632,27 @@ private fun ShutterControl(enabled: Boolean, scale: () -> Float, onShutter: () -
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
-                    onClickLabel = "Take photo",
+                    onClickLabel = clickLabel,
                     onClick = onShutter
                 ),
             contentAlignment = Alignment.Center
         ) {
+            val innerBrush = if (mediaMode == CaptureMediaMode.VIDEO) {
+                Brush.radialGradient(listOf(Color(0xFFEF5350).copy(alpha = alpha), Color(0xFFD32F2F).copy(alpha = alpha)))
+            } else {
+                Brush.radialGradient(listOf(Color(0xFFFFFFFF).copy(alpha = alpha), Color(0xFFD7E6CF).copy(alpha = alpha)))
+            }
             Box(
                 Modifier
-                    .size(64.dp)
+                    .size(innerSize)
                     .graphicsLayer { val s = scale(); scaleX = s; scaleY = s }
-                    .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(Color(0xFFFFFFFF).copy(alpha = alpha), Color(0xFFD7E6CF).copy(alpha = alpha))))
-                    .border(1.dp, Color(0x667DAA64), CircleShape)
+                    .clip(RoundedCornerShape(innerCorner))
+                    .background(innerBrush)
+                    .border(
+                        1.dp,
+                        if (mediaMode == CaptureMediaMode.VIDEO) Color(0x66B71C1C) else Color(0x667DAA64),
+                        RoundedCornerShape(innerCorner)
+                    )
             )
         }
     }
@@ -1705,12 +1998,12 @@ private fun photoAnchor(fx: Float, fy: Float, angle: Float): StampAnchor = when 
     else -> anchorForFraction(fx, fy)
 }
 
-private fun shareImage(context: Context, uriString: String) {
+private fun shareMedia(context: Context, uriString: String, isVideo: Boolean) {
     val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "image/jpeg"
+        type = if (isVideo) "video/mp4" else "image/jpeg"
         putExtra(Intent.EXTRA_STREAM, Uri.parse(uriString))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "Share photo"))
+    context.startActivity(Intent.createChooser(intent, if (isVideo) "Share video" else "Share photo"))
 }
 

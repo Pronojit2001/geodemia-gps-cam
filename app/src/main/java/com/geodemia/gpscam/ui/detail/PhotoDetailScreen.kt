@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LocationCity
 import androidx.compose.material.icons.outlined.Terrain
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +74,8 @@ import coil.compose.AsyncImage
 import com.geodemia.gpscam.security.PhotoIntegrity
 import com.geodemia.gpscam.ui.common.AppScaffold
 import com.geodemia.gpscam.ui.common.ProofCard
+import com.geodemia.gpscam.ui.common.VideoPlayerPane
+import com.geodemia.gpscam.ui.review.ReviewFilename
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -109,12 +112,12 @@ fun PhotoDetailScreen(
 
     val photo = state.photo
     AppScaffold(
-        title = "Photo",
+        title = if (photo?.isVideo == true) "Video" else "Photo",
         onBack = onBack,
         snackbarHostState = snackbar,
         actions = {
             if (photo != null && !state.fileMissing) {
-                IconButton(onClick = { shareImage(context, photo.filePath) }) {
+                IconButton(onClick = { shareMedia(context, photo.filePath, photo.isVideo) }) {
                     Icon(Icons.Outlined.Share, contentDescription = "Share")
                 }
                 IconButton(onClick = { confirmDelete = true }) {
@@ -126,7 +129,7 @@ fun PhotoDetailScreen(
         when {
             state.loading -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             photo == null -> Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), Alignment.Center) {
-                Text("This photo is no longer available.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("This item is no longer available.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             state.fileMissing -> FileMissing(Modifier.fillMaxSize().padding(padding), onRemove = viewModel::removeEntry)
             else -> Column(
@@ -138,16 +141,26 @@ fun PhotoDetailScreen(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                AsyncImage(
-                    model = Uri.parse(photo.filePath),
-                    contentDescription = photo.address ?: "Photo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 520.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                )
+                if (photo.isVideo) {
+                    VideoPlayerPane(
+                        uriString = photo.filePath,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 240.dp, max = 520.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                    )
+                } else {
+                    AsyncImage(
+                        model = Uri.parse(photo.filePath),
+                        contentDescription = photo.address ?: "Photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 520.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                }
 
                 state.outcome?.let { ProofCard(it, deviceKey) }
 
@@ -157,6 +170,9 @@ fun PhotoDetailScreen(
                     val taken = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                         .format(Date(photo.capturedAtEpochMs))
                     DetailRow(Icons.Outlined.Schedule, "Taken", taken)
+                    photo.durationMs?.let {
+                        DetailRow(Icons.Outlined.Timer, "Duration", ReviewFilename.formatDuration(it))
+                    }
                     DetailRow(
                         Icons.Outlined.MyLocation, "Coordinates",
                         String.format(Locale.US, "%.6f, %.6f", lat, lng) +
@@ -185,8 +201,10 @@ fun PhotoDetailScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Open in maps")
                     }
-                    OutlinedButton(onClick = { onVerify(photo.filePath) }, modifier = Modifier.weight(1f)) {
-                        Text("Verify again")
+                    if (!photo.isVideo) {
+                        OutlinedButton(onClick = { onVerify(photo.filePath) }, modifier = Modifier.weight(1f)) {
+                            Text("Verify again")
+                        }
                     }
                 }
             }
@@ -197,7 +215,7 @@ fun PhotoDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-            title = { Text("Delete this photo?") },
+            title = { Text(if (photo?.isVideo == true) "Delete this video?" else "Delete this photo?") },
             text = { Text("It will be removed from this device's gallery as well. This can't be undone.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -282,13 +300,13 @@ private fun openInMaps(context: Context, lat: Double, lng: Double) {
         }
 }
 
-private fun shareImage(context: Context, uriString: String) {
+private fun shareMedia(context: Context, uriString: String, isVideo: Boolean) {
     val uri = Uri.parse(uriString)
     val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "image/jpeg"
+        type = if (isVideo) "video/mp4" else "image/jpeg"
         putExtra(Intent.EXTRA_STREAM, uri)
         clipData = ClipData.newRawUri(null, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "Share photo"))
+    context.startActivity(Intent.createChooser(intent, if (isVideo) "Share video" else "Share photo"))
 }

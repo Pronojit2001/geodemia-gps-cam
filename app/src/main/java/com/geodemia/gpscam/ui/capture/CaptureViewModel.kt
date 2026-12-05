@@ -15,6 +15,10 @@ import android.location.Location
 import android.net.Uri
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.AndroidViewModel
@@ -44,6 +48,7 @@ import com.geodemia.gpscam.stamp.StampRenderer
 import com.geodemia.gpscam.stamp.StampSpec
 import com.geodemia.gpscam.stamp.buildStampSpec
 import com.geodemia.gpscam.storage.MediaStoreImageSaver
+import com.geodemia.gpscam.storage.MediaStoreVideoSaver
 import com.geodemia.gpscam.ui.review.ReviewFilename
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,9 +79,17 @@ sealed interface CaptureUiState {
     data object Processing : CaptureUiState
     /** [required]: the user turned on "Require signature", so the sheet offers no Skip. */
     data class AwaitingSignature(val required: Boolean) : CaptureUiState
-    /** Post-capture review takeover: the saved, signed photo plus its quotable name/size. */
-    /** [signed]: false when the photo was saved without a proof (mock location, key store failure). */
-    data class Review(val photoId: Long, val uri: String, val filename: String, val sizeBytes: Long, val signed: Boolean = true) : CaptureUiState
+    /** Post-capture review takeover: the saved, signed photo or video plus its quotable name/size. */
+    /** [signed]: false when the item was saved without a proof (mock location, key store failure). */
+    data class Review(
+        val photoId: Long,
+        val uri: String,
+        val filename: String,
+        val sizeBytes: Long,
+        val signed: Boolean = true,
+        val isVideo: Boolean = false,
+        val durationMs: Long? = null
+    ) : CaptureUiState
     data class Error(val message: String) : CaptureUiState
     /**
      * Shot taken but no GPS fix yet. The photo is held (not lost) and saved
@@ -101,6 +114,18 @@ sealed interface LocationChipState {
  * what was on screen. FULL uses all the room the screen has.
  */
 enum class CaptureAspect { RATIO_4_3, RATIO_16_9, RATIO_1_1, FULL }
+
+enum class CaptureMediaMode { PHOTO, VIDEO }
+
+sealed interface VideoRecordingState {
+    data object Idle : VideoRecordingState
+    data class Recording(
+        val startedAtEpochMs: Long,
+        val elapsedMs: Long = 0L,
+        val paused: Boolean = false,
+        val audioMuted: Boolean = false
+    ) : VideoRecordingState
+}
 
 /**
  * The slow-to-resolve parts of the stamp (address, map tile, weather) for one
@@ -183,6 +208,19 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     private val _uiState = MutableStateFlow<CaptureUiState>(CaptureUiState.Idle)
     val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
+
+    private val _mediaMode = MutableStateFlow(CaptureMediaMode.PHOTO)
+    val mediaMode: StateFlow<CaptureMediaMode> = _mediaMode.asStateFlow()
+
+    private val _videoState = MutableStateFlow<VideoRecordingState>(VideoRecordingState.Idle)
+    val videoState: StateFlow<VideoRecordingState> = _videoState.asStateFlow()
+
+    private var activeRecording: Recording? = null
+
+    fun setMediaMode(mode: CaptureMediaMode) {
+        if (_videoState.value !is VideoRecordingState.Idle || _uiState.value !is CaptureUiState.Idle) return
+        _mediaMode.value = mode
+    }
 
     private val _locationChip = MutableStateFlow<LocationChipState>(LocationChipState.Locating)
     val locationChip: StateFlow<LocationChipState> = _locationChip.asStateFlow()
@@ -433,6 +471,210 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         } catch (e: IllegalStateException) {
             // Camera not bound yet (e.g. a tap during a lens switch).
             _uiState.value = CaptureUiState.Error("Camera isn't ready yet.")
+        }
+    }
+
+    fun startVideoRecording(videoCapture: VideoCapture<Recorder>, withAudio: Boolean) {
+        if (_uiState.value != CaptureUiState.Idle || _videoState.value !is VideoRecordingState.Idle) return
+        val context = getApplication<Application>()
+        if (lowOnStorage(context)) {
+            _uiState.value = CaptureUiState.Error(STORAGE_FULL)
+            return
+        }
+        val startedAt = System.currentTimeMillis()
+        val fixAtStart = _latestFix.value
+        val nearAtStart = _liveData.value?.takeIf { fixAtStart != null && distanceMeters(it.fix, fixAtStart) <= REUSE_RESOLVE_WITHIN_M }
+        val filename = ReviewFilename.generateVideo(nearAtStart?.geocode?.place, startedAt)
+        val target = MediaStoreVideoSaver.prepareTarget(context, filename, fixAtStart)
+        val noteAtStart = captureNote.value.trim().ifEmpty { null }
+        val projectAtStart = activeProject.value?.id
+        val headingAtStart = _heading.value
+
+        val pendingRec = when (target) {
+            is MediaStoreVideoSaver.VideoTarget.Scoped -> videoCapture.output.prepareRecording(context, target.outputOptions)
+            is MediaStoreVideoSaver.VideoTarget.Legacy -> videoCapture.output.prepareRecording(context, target.outputOptions)
+        }.apply {
+            if (withAudio) {
+                @Suppress("MissingPermission")
+                withAudioEnabled()
+            }
+        }
+
+        _videoState.value = VideoRecordingState.Recording(startedAtEpochMs = startedAt, audioMuted = !withAudio)
+        try {
+            activeRecording = pendingRec.start(ContextCompat.getMainExecutor(context)) { event ->
+                when (event) {
+                    is VideoRecordEvent.Start -> {
+                        _videoState.value = VideoRecordingState.Recording(
+                            startedAtEpochMs = startedAt,
+                            elapsedMs = 0L,
+                            paused = false,
+                            audioMuted = !withAudio
+                        )
+                    }
+                    is VideoRecordEvent.Status -> {
+                        val cur = _videoState.value as? VideoRecordingState.Recording ?: return@start
+                        val elapsed = event.recordingStats.recordedDurationNanos / 1_000_000L
+                        _videoState.value = cur.copy(elapsedMs = elapsed)
+                    }
+                    is VideoRecordEvent.Pause -> {
+                        val cur = _videoState.value as? VideoRecordingState.Recording ?: return@start
+                        _videoState.value = cur.copy(paused = true)
+                    }
+                    is VideoRecordEvent.Resume -> {
+                        val cur = _videoState.value as? VideoRecordingState.Recording ?: return@start
+                        _videoState.value = cur.copy(paused = false)
+                    }
+                    is VideoRecordEvent.Finalize -> {
+                        activeRecording = null
+                        _videoState.value = VideoRecordingState.Idle
+                        val durationMs = event.recordingStats.recordedDurationNanos / 1_000_000L
+                        if (event.hasError()) {
+                            if (target is MediaStoreVideoSaver.VideoTarget.Legacy) target.file.delete()
+                            else runCatching { context.contentResolver.delete(event.outputResults.outputUri, null, null) }
+                            if (event.error != VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE) {
+                                _uiState.value = CaptureUiState.Error("Video recording failed. Try again.")
+                            }
+                        } else {
+                            _uiState.value = CaptureUiState.Processing
+                            processRecordedVideo(
+                                outputUri = event.outputResults.outputUri,
+                                target = target,
+                                startedAtEpochMs = startedAt,
+                                durationMs = durationMs,
+                                note = noteAtStart,
+                                projectId = projectAtStart,
+                                headingDegrees = headingAtStart
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (e: IllegalStateException) {
+            activeRecording = null
+            _videoState.value = VideoRecordingState.Idle
+            _uiState.value = CaptureUiState.Error("Camera isn't ready yet.")
+        } catch (e: SecurityException) {
+            activeRecording = null
+            _videoState.value = VideoRecordingState.Idle
+            _uiState.value = CaptureUiState.Error("Microphone permission is required to record audio.")
+        }
+    }
+
+    fun stopVideoRecording() {
+        activeRecording?.stop()
+    }
+
+    fun pauseOrResumeVideoRecording() {
+        val state = _videoState.value as? VideoRecordingState.Recording ?: return
+        if (state.paused) activeRecording?.resume() else activeRecording?.pause()
+    }
+
+    private fun processRecordedVideo(
+        outputUri: Uri,
+        target: MediaStoreVideoSaver.VideoTarget,
+        startedAtEpochMs: Long,
+        durationMs: Long,
+        note: String?,
+        projectId: Long?,
+        headingDegrees: Float?
+    ) {
+        val context = getApplication<Application>()
+        viewModelScope.launchSafely(tag = "Capture") {
+            try {
+                val uri = when (target) {
+                    is MediaStoreVideoSaver.VideoTarget.Scoped -> outputUri
+                    is MediaStoreVideoSaver.VideoTarget.Legacy -> withContext(Dispatchers.IO) {
+                        MediaStoreVideoSaver.registerLegacy(context, target.file, durationMs)
+                    } ?: run {
+                        _uiState.value = CaptureUiState.Error("Couldn't save the video to your gallery.")
+                        return@launchSafely
+                    }
+                }
+
+                val fix = pickFix(startedAtEpochMs)?.withHeading(headingDegrees)
+                if (fix == null) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.delete(uri, null, null) }
+                    }
+                    _uiState.value = CaptureUiState.Error(
+                        if (_locationChip.value == LocationChipState.PermissionDenied) {
+                            "Location is off. Allow location to geotag videos."
+                        } else {
+                            "No GPS fix for this video. Wait for GPS lock and try again."
+                        }
+                    )
+                    return@launchSafely
+                }
+
+                val near = _liveData.value?.takeIf { distanceMeters(it.fix, fix) <= REUSE_RESOLVE_WITHIN_M }
+                val geocode = near?.geocode
+                    ?: runCatching { geocoderRepository.reverseGeocode(fix.latitude, fix.longitude) }.getOrNull()
+                val fields = stampPreferences.fields.first()
+
+                val saved = withContext(Dispatchers.IO) {
+                    val integrity = if (fix.isMock) {
+                        _notices.tryEmit("Saved without a signature: the location comes from a mock-location app.")
+                        null
+                    } else try {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            PhotoIntegrity.signStream(stream, ProofClaims(fix.latitude, fix.longitude, startedAtEpochMs))
+                        }
+                    } catch (e: Exception) {
+                        AppLog.e("Capture", "video signing failed, saving unsigned", e)
+                        null
+                    }
+
+                    val hashHex = integrity?.sha256Hex ?: runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { PhotoIntegrity.hashStream(it) }
+                    }.getOrNull().orEmpty()
+
+                    val sizeBytes = MediaStoreVideoSaver.querySizeBytes(context, uri)
+                    capturePreferences.copyFolder.first()?.let { folder ->
+                        val copied = MediaStoreVideoSaver.copyToFolder(context, Uri.parse(folder), uri, target.displayName, uri)
+                        if (!copied) _notices.tryEmit("Saved, but the copy to your chosen folder failed. Check the folder in Settings.")
+                    }
+
+                    val id = photoDao.insert(
+                        PhotoEntity(
+                            filePath = uri.toString(),
+                            capturedAtEpochMs = startedAtEpochMs,
+                            latitude = fix.latitude,
+                            longitude = fix.longitude,
+                            altitudeMeters = fix.altitudeMeters,
+                            accuracyMeters = fix.accuracyMeters,
+                            bearingDegrees = fix.bearingDegrees,
+                            address = geocode?.addressLine,
+                            addressFromCache = geocode?.fromCache ?: false,
+                            orgLabel = fields.orgLabel.ifBlank { null },
+                            sha256Hash = hashHex,
+                            signatureBase64 = integrity?.signatureBase64.orEmpty(),
+                            signingKeyAlias = integrity?.keyAlias.orEmpty(),
+                            fieldWorkerSignature = false,
+                            projectId = projectId,
+                            note = note,
+                            placeName = geocode?.place,
+                            mediaType = PhotoEntity.MEDIA_TYPE_VIDEO,
+                            durationMs = durationMs
+                        )
+                    )
+                    CaptureUiState.Review(
+                        photoId = id,
+                        uri = uri.toString(),
+                        filename = target.displayName,
+                        sizeBytes = sizeBytes,
+                        signed = integrity != null,
+                        isVideo = true,
+                        durationMs = durationMs
+                    )
+                }
+                _uiState.value = saved
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Capture", "video processing failed", e)
+                _uiState.value = CaptureUiState.Error("Couldn't process the video. Try again.")
+            }
         }
     }
 
@@ -699,6 +941,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        activeRecording?.stop()
         waitJob?.cancel()
         heldSignature?.recycle()
         pending?.file?.delete()

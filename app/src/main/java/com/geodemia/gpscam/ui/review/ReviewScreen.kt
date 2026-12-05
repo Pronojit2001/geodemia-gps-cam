@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.geodemia.gpscam.ui.capture.CaptureUiState
+import com.geodemia.gpscam.ui.common.VideoPlayerPane
 import com.geodemia.gpscam.ui.theme.ChromeTokens
 import com.geodemia.gpscam.ui.theme.ProofColors
 
@@ -92,7 +93,7 @@ fun ReviewScreen(
 
         if (isLandscape) {
             Row(modifier = Modifier.fillMaxWidth().weight(1f).padding(bottom = 12.dp)) {
-                PhotoPane(review.uri, Modifier.weight(1f).fillMaxHeight())
+                MediaPane(review.uri, review.isVideo, Modifier.weight(1f).fillMaxHeight())
                 Spacer(Modifier.width(20.dp))
                 Column(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -100,7 +101,7 @@ fun ReviewScreen(
                 ) { Actions(review, onRetake, onDone, onShare) }
             }
         } else {
-            PhotoPane(review.uri, Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp))
+            MediaPane(review.uri, review.isVideo, Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp))
             Actions(review, onRetake, onDone, onShare)
         }
     }
@@ -137,14 +138,21 @@ private fun TopBar(onBack: () -> Unit, signed: Boolean) {
 }
 
 @Composable
-private fun PhotoPane(uri: String, modifier: Modifier) {
+private fun MediaPane(uri: String, isVideo: Boolean, modifier: Modifier) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        AsyncImage(
-            model = uri,
-            contentDescription = "Captured photo",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-        )
+        if (isVideo) {
+            VideoPlayerPane(
+                uriString = uri,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+            )
+        } else {
+            AsyncImage(
+                model = uri,
+                contentDescription = "Captured photo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+            )
+        }
     }
 }
 
@@ -164,8 +172,10 @@ private fun ColumnScope.Actions(
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
     )
+    val durationPart = review.durationMs?.let { "${ReviewFilename.formatDuration(it)} · " }.orEmpty()
+    val folderPart = if (review.isVideo) "Movies/GeodemiaGPSCamera" else "Pictures/GeodemiaGPSCamera"
     Text(
-        "${ReviewFilename.formatSize(review.sizeBytes)} · saved to Pictures/GeodemiaGPSCamera",
+        "${ReviewFilename.formatSize(review.sizeBytes)} · ${durationPart}saved to $folderPart",
         color = Muted,
         fontSize = 11.5.sp,
         textAlign = TextAlign.Center,

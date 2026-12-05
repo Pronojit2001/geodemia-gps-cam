@@ -69,20 +69,29 @@ class PhotoDetailViewModel(
                 return@launchSafely
             }
             val read = withContext(Dispatchers.IO) {
-                val bytes = runCatching {
-                    com.geodemia.gpscam.security.OriginalBytes.read(context, uri)
-                }.getOrNull() ?: return@withContext null
+                if (photo.isVideo) {
+                    DetailRead(
+                        outcome = PhotoVerification.verifyVideoUri(context, uri, photo),
+                        dateTime = null,
+                        lat = null,
+                        lng = null
+                    )
+                } else {
+                    val bytes = runCatching {
+                        com.geodemia.gpscam.security.OriginalBytes.read(context, uri)
+                    }.getOrNull() ?: return@withContext null
 
-                val exif = runCatching { ExifInterface(ByteArrayInputStream(bytes)) }.getOrNull()
-                val latLng = exif?.latLong
-                val dateTime = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
-                    ?: exif?.getAttribute(ExifInterface.TAG_DATETIME)
-                DetailRead(
-                    outcome = PhotoVerification.verify(bytes),
-                    dateTime = dateTime,
-                    lat = latLng?.getOrNull(0),
-                    lng = latLng?.getOrNull(1)
-                )
+                    val exif = runCatching { ExifInterface(ByteArrayInputStream(bytes)) }.getOrNull()
+                    val latLng = exif?.latLong
+                    val dateTime = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                        ?: exif?.getAttribute(ExifInterface.TAG_DATETIME)
+                    DetailRead(
+                        outcome = PhotoVerification.verify(bytes),
+                        dateTime = dateTime,
+                        lat = latLng?.getOrNull(0),
+                        lng = latLng?.getOrNull(1)
+                    )
+                }
             }
             _state.value = PhotoDetailState(
                 loading = false,
